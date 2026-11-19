@@ -547,7 +547,7 @@ def run_evaluation(
     # Imports scoped here so the script fails gracefully if they aren't installed yet
     from groq import Groq
     from datasets import Dataset
-    from ragas import evaluate
+    from ragas import evaluate, RunConfig
     from ragas.metrics import (
         context_precision,
         context_recall,
@@ -562,9 +562,13 @@ def run_evaluation(
 
     # Configure Judge LLM and Embeddings for Ragas
     print(f"Initializing Ragas Judge LLM ({judge_model}) and Embeddings...")
-    ragas_llm = ChatGroq(model_name=judge_model, temperature=0.0, groq_api_key=groq_api_key)
+    ragas_llm = ChatGroq(model_name=judge_model, 
+                        temperature=0.0,
+                        groq_api_key=groq_api_key, 
+                        request_timeout = 180,
+                        max_retries = 5,)
     # Ragas answer_relevancy requires an embedding model. We use standard BGE embeddings locally.
-    ragas_embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
+    ragas_embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-base-en-v1.5")
 
     if not dataset_path.is_file():
         raise FileNotFoundError(f"Evaluation dataset not found at: {dataset_path}")
@@ -613,7 +617,7 @@ def run_evaluation(
         data["contexts"].append(context_list)
         data["ground_truth"].append(ref_answer)
         
-        time.sleep(1.0) # Small delay for Groq generation limits
+        time.sleep(2.0) # Small delay for Groq generation limits
 
     # Step 2: Convert to HuggingFace Dataset
     hf_dataset = Dataset.from_dict(data)
@@ -627,11 +631,18 @@ def run_evaluation(
         answer_relevancy
     ]
     
+    run_config = RunConfig(
+        timeout = 360,
+        max_workers =2, 
+        max_retries = 10,
+        max_wait = 60,
+    )
     result = evaluate(
         hf_dataset,
         metrics=metrics,
         llm=ragas_llm,
-        embeddings=ragas_embeddings,
+        embeddings=ragas_embeddings, 
+        run_config = run_config,
     )
 
     # Step 4: Display and Save Results

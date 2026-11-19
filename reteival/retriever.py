@@ -4,7 +4,7 @@ from qdrant_client import QdrantClient, models
 client = QdrantClient(url="http://localhost:6333")
 
 embedding_model = SentenceTransformer(
-    "sentence-transformers/all-MiniLM-L6-v2"
+    "BAAI/bge-base-en-v1.5"
 )
 
 COLLECTION_NAME = "sop_chunks"
@@ -34,7 +34,7 @@ def context_retriever(
                 query=dense_vector,
                 limit=20,
                 params=models.SearchParams(
-                    hnsw_ef=128,
+                    hnsw_ef=256,
                     exact=False
                 ),
             ),
