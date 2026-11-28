@@ -1,29 +1,122 @@
-from sentence_transformers import SentenceTransformer
+import logging
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
+from sentence_transformers import CrossEncoder, SentenceTransformer
 
-client = QdrantClient(url="http://localhost:6333")
+# Load environment variables
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
-embedding_model = SentenceTransformer(
-    "BAAI/bge-base-en-v1.5"
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
 )
+log = logging.getLogger(__name__)
 
-COLLECTION_NAME = "sop_chunks"
+# Configuration
+QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+EMBED_MODEL_NAME = os.getenv("EMBED_MODEL", "BAAI/bge-base-en-v1.5")
+RERANKER_MODEL_NAME = os.getenv("RERANKER_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
+COLLECTION_NAME = os.getenv("QDRANT_COLLECTION", "sop_chunks")
+
+client = QdrantClient(url=QDRANT_URL)
+
+_embedding_model = None
+_reranker = None
 
 
-def query_embedding(query: str):
-    query_embeddings = embedding_model.encode(
+def get_embedding_model() -> SentenceTransformer:
+    """Lazy-load the embedding model with local cache preference."""
+    global _embedding_model
+    if _embedding_model is None:
+        try:
+            _embedding_model = SentenceTransformer(EMBED_MODEL_NAME, local_files_only=True)
+        except Exception:
+            _embedding_model = SentenceTransformer(EMBED_MODEL_NAME)
+    return _embedding_model
+
+
+def get_reranker() -> CrossEncoder | None:
+    """Lazy-load the CrossEncoder reranker with local cache preference."""
+    global _reranker
+    if _reranker is None:
+        try:
+            _reranker = CrossEncoder(RERANKER_MODEL_NAME, local_files_only=True)
+            log.info("Loaded CrossEncoder reranker from local cache: %s", RERANKER_MODEL_NAME)
+        except Exception:
+            try:
+                _reranker = CrossEncoder(RERANKER_MODEL_NAME)
+                log.info("Loaded CrossEncoder reranker: %s", RERANKER_MODEL_NAME)
+            except Exception as e:
+                log.warning("Could not load CrossEncoder reranker '%s': %s. Fallback enabled.", RERANKER_MODEL_NAME, e)
+                _reranker = None
+    return _reranker
+
+
+# Maintain module-level attribute for backwards compatibility
+embedding_model = get_embedding_model()
+
+
+def query_embedding(query: str) -> list[float]:
+    """Generate dense normalized query vector."""
+    model = get_embedding_model()
+    query_embeddings = model.encode(
         query,
         normalize_embeddings=True,
         show_progress_bar=False,
     )
     return query_embeddings.tolist()
 
+
+def rerank_chunks(query: str, chunks: list[dict], top_k: int = 6) -> list[dict]:
+    """
+    Rerank a list of retrieved chunks using a Cross-Encoder model.
+    Attaches 'rerank_score' to each chunk, preserves 'initial_score',
+    and sorts descending by rerank score.
+    Returns top_k chunks.
+    """
+    if not chunks:
+        return []
+
+    reranker = get_reranker()
+    if reranker is None or len(chunks) <= 1:
+        return chunks[:top_k]
+
+    pairs = [[query, chunk.get("text", "")] for chunk in chunks]
+    try:
+        scores = reranker.predict(pairs)
+        for chunk, score in zip(chunks, scores):
+            chunk["initial_score"] = chunk.get("score")
+            chunk["rerank_score"] = float(score)
+            chunk["score"] = float(score)
+
+        reranked = sorted(chunks, key=lambda x: x["score"], reverse=True)
+        return reranked[:top_k]
+    except Exception as e:
+        log.warning("Reranking failed: %s. Preserving original retrieval order.", e)
+        return chunks[:top_k]
+
+
 def context_retriever(
     query: str,
-    top_k: int = 6
+    top_k: int = 5,
+    rerank: bool = True,
+    candidate_k: int = 20,
 ) -> list[dict]:
+    """
+    Hybrid retrieval (Dense semantic + BM25 full-text with RRF) followed by Cross-Encoder reranking.
 
+    1. Fetches candidate_k candidate chunks from Qdrant using Reciprocal Rank Fusion.
+    2. If rerank=True, reranks all candidates using CrossEncoder against the user query.
+    3. Returns top_k highest scoring chunks.
+    """
     dense_vector = query_embedding(query)
+
+    # Fetch larger candidate pool for reranker to evaluate
+    fetch_limit = max(candidate_k, top_k * 3, 15)
 
     results = client.query_points(
         collection_name=COLLECTION_NAME,
@@ -32,7 +125,7 @@ def context_retriever(
             # 1. Dense semantic search
             models.Prefetch(
                 query=dense_vector,
-                limit=20,
+                limit=fetch_limit,
                 params=models.SearchParams(
                     hnsw_ef=256,
                     exact=False
@@ -43,7 +136,7 @@ def context_retriever(
             models.Prefetch(
                 query=models.TextQuery(text=query),
                 using="text",
-                limit=20,
+                limit=fetch_limit,
             ),
         ],
 
@@ -52,29 +145,31 @@ def context_retriever(
             fusion=models.Fusion.RRF
         ),
 
-        limit=top_k,
+        limit=fetch_limit,
         with_payload=True,
-    ) 
-
-    print("Number of points returned:", len(results.points))
-
-    for i, point in enumerate(results.points):
-        print(f"\nResult {i + 1}")
-        print("Point ID:", point.id)
-        print("Score:", point.score)
-        print("Payload keys:", point.payload.keys() if point.payload else None)
-        print("Source:", point.payload.get("source_document") if point.payload else None)
+    )
 
     chunks = []
-
     for point in results.points:
         if point.payload and "text" in point.payload:
             chunks.append({
                 "text": point.payload["text"],
-                "source": point.payload.get(
-                    "source_document", "unknown"
-                ),
+                "source": point.payload.get("source_document", "unknown"),
                 "score": point.score,
+                "document_id": point.payload.get("document_id"),
+                "chunk_index": point.payload.get("chunk_index"),
+                "page_numbers": point.payload.get("page_numbers"),
             })
+
+    print(f"Initial hybrid retrieval returned {len(chunks)} candidate chunks.")
+
+    if rerank and chunks:
+        chunks = rerank_chunks(query=query, chunks=chunks, top_k=top_k)
+        print(f"Reranking completed. Surfaced top {len(chunks)} chunks.")
+        for i, c in enumerate(chunks, 1):
+            initial_info = f" | Initial RRF: {c['initial_score']:.4f}" if "initial_score" in c and c["initial_score"] is not None else ""
+            print(f"  [{i}] Rerank Score: {c['score']:.4f}{initial_info} | Source: {c.get('source')}")
+    else:
+        chunks = chunks[:top_k]
 
     return chunks

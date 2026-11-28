@@ -75,6 +75,7 @@ def get_chunker() -> HybridChunker:
         _chunker = HybridChunker(
             tokenizer=_tokenizer,
             serializer_provider=provider,
+            repeat_table_header=True,
             merge_peers=True,
         )
     return _chunker

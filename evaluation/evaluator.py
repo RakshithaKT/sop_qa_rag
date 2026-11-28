@@ -524,8 +524,9 @@ Answer:"""
     response = groq_client.chat.completions.create(
         messages=[
             {"role": "user", "content": prompt},
-        ],
-        model=model,
+        ], 
+        model=model, 
+        max_tokens= 900
     )
     return response.choices[0].message.content.strip()
 
@@ -565,7 +566,7 @@ def run_evaluation(
     ragas_llm = ChatGroq(model_name=judge_model, 
                         temperature=0.0,
                         groq_api_key=groq_api_key, 
-                        request_timeout = 180,
+                        request_timeout = 300,
                         max_retries = 5,)
     # Ragas answer_relevancy requires an embedding model. We use standard BGE embeddings locally.
     ragas_embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-base-en-v1.5")
@@ -599,7 +600,7 @@ def run_evaluation(
         print(f"\n[{idx}/{len(dataset_json)}] Query: {query}")
 
         print("  -> Retrieving context from Qdrant...")
-        retrieved_chunks = context_retriever(query, top_k=3)
+        retrieved_chunks = context_retriever(query, top_k=5)
         # Ragas expects `contexts` as a list of strings
         context_list = [c["text"] for c in retrieved_chunks]
         retrieved_context_text = "\n\n---\n\n".join(context_list)
