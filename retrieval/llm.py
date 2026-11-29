@@ -1,15 +1,10 @@
 import logging
-import os
-from pathlib import Path
+from typing import Any
 
-from dotenv import load_dotenv
 from groq import Groq
 
-from reteival.retriever import context_retriever, rerank_chunks
-
-# Ensure environment variables are loaded
-BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+from config import GROQ_API_KEY, GROQ_MODEL
+from retrieval.retriever import context_retriever, rerank_chunks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -17,20 +12,35 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
-# Initialize the Groq client (automatically picks up the GROQ_API_KEY environment variable)
-client = Groq()
-model_name = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
+_groq_client = None
+
+
+def get_groq_client() -> Groq:
+    """Lazy initialization of Groq client."""
+    global _groq_client
+    if _groq_client is None:
+        _groq_client = Groq(api_key=GROQ_API_KEY)
+    return _groq_client
+
+
+def __getattr__(name: str) -> Any:
+    if name == "client":
+        return get_groq_client()
+    if name == "model_name":
+        return GROQ_MODEL
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 
 def should_perform_retrieval(query: str) -> bool:
     """Ask the LLM to classify if the query requires retrieval search of the sop_chunks collection in qdrant."""
+    client = get_groq_client()
     router_prompt = f"""You are a query classifier. Decide if the user question requires searching Sop_chunks in qdrant or if it's a general greeting/chit-chat.
 Reply ONLY with 'YES' if it requires document lookup, or 'NO' if it does not.
 Question: {query}
 Answer:"""
 
     response = client.chat.completions.create(
-        model=model_name,
+        model=GROQ_MODEL,
         messages=[{"role": "user", "content": router_prompt}],
         temperature=0.0,  # Best for classification tasks
         max_tokens=10,
@@ -46,6 +56,7 @@ def answer_query(query: str, top_k: int = 5) -> dict:
     2. If yes: retrieves and reranks top_k chunks, forms grounded context, and generates answer.
     3. If no: responds directly conversationally.
     """
+    client = get_groq_client()
     needs_retrieval = should_perform_retrieval(query)
 
     if needs_retrieval:
@@ -60,9 +71,9 @@ Question: {query}
 Answer:"""
 
         response = client.chat.completions.create(
-            model=model_name,
-            messages=[{"role": "user", "content": prompt}], 
-            max_tokens = 900
+            model=GROQ_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=900,
         )
         return {
             "answer": response.choices[0].message.content,
@@ -72,9 +83,9 @@ Answer:"""
     else:
         # Direct conversational response from the LLM
         response = client.chat.completions.create(
-            model=model_name,
+            model=GROQ_MODEL,
             messages=[{"role": "user", "content": query}], 
-            max_tokens = 900
+            max_tokens=900,
         )
         return {
             "answer": response.choices[0].message.content,

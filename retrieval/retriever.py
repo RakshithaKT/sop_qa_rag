@@ -1,14 +1,15 @@
 import logging
-import os
-from pathlib import Path
+from typing import Any
 
-from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
 from sentence_transformers import CrossEncoder, SentenceTransformer
 
-# Load environment variables
-BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+from config import (
+    EMBED_MODEL_NAME,
+    QDRANT_COLLECTION as COLLECTION_NAME,
+    QDRANT_URL,
+    RERANKER_MODEL_NAME,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -16,16 +17,17 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
-# Configuration
-QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-EMBED_MODEL_NAME = os.getenv("EMBED_MODEL", "BAAI/bge-base-en-v1.5")
-RERANKER_MODEL_NAME = os.getenv("RERANKER_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
-COLLECTION_NAME = os.getenv("QDRANT_COLLECTION", "sop_chunks")
-
-client = QdrantClient(url=QDRANT_URL)
-
+_client = None
 _embedding_model = None
 _reranker = None
+
+
+def get_qdrant_client() -> QdrantClient:
+    """Lazy-load the Qdrant client."""
+    global _client
+    if _client is None:
+        _client = QdrantClient(url=QDRANT_URL)
+    return _client
 
 
 def get_embedding_model() -> SentenceTransformer:
@@ -56,8 +58,13 @@ def get_reranker() -> CrossEncoder | None:
     return _reranker
 
 
-# Maintain module-level attribute for backwards compatibility
-embedding_model = get_embedding_model()
+def __getattr__(name: str) -> Any:
+    """Module-level backwards compatibility attributes."""
+    if name == "client":
+        return get_qdrant_client()
+    if name == "embedding_model":
+        return get_embedding_model()
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 
 def query_embedding(query: str) -> list[float]:
@@ -118,6 +125,7 @@ def context_retriever(
     # Fetch larger candidate pool for reranker to evaluate
     fetch_limit = max(candidate_k, top_k * 3, 15)
 
+    client = get_qdrant_client()
     results = client.query_points(
         collection_name=COLLECTION_NAME,
 

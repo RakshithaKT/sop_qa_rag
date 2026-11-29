@@ -2,23 +2,21 @@ import argparse
 import hashlib
 import json
 import logging
-import os
 import shutil
 import sys
 import uuid
 from pathlib import Path
 
-# Paths configuration
-BASE_DIR = Path(__file__).resolve().parent
-DB_DIR = BASE_DIR / "db"
-RAW_DOCS_DIR = DB_DIR / "raw_docs"
-TO_DELETE_DIR = DB_DIR / "to_delete_docs"
-PARSED_DOCS_DIR = DB_DIR / "parsed_docs"
-PARSED_MANIFEST_PATH = PARSED_DOCS_DIR / "parsed_manifest.json"
-CHUNKED_DOCS_DIR = DB_DIR / "chunked_docs"
-
-COLLECTION_NAME = "sop_chunks"
-QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+from config import (
+    BASE_DIR,
+    CHUNKED_DOCS_DIR,
+    PARSED_DOCS_DIR,
+    PARSED_MANIFEST_PATH,
+    QDRANT_COLLECTION as COLLECTION_NAME,
+    QDRANT_URL,
+    RAW_DOCS_DIR,
+    TO_DELETE_DIR,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -228,6 +226,34 @@ def purge_document(pdf_path: Path) -> dict:
         "qdrant": qdrant_res,
         "raw_pdf": raw_res,
     }
+
+
+def delete_documents_by_filenames(filenames: list[str]) -> list[dict]:
+    """
+    Programmatic entrypoint to purge documents by filename or path.
+    Finds targets in TO_DELETE_DIR, RAW_DOCS_DIR, or direct paths,
+    purges them across all layers, and returns structured result summaries.
+    """
+    targets: list[Path] = []
+    for f in filenames:
+        p = Path(f)
+        if not p.is_absolute():
+            if (TO_DELETE_DIR / f).is_file():
+                p = TO_DELETE_DIR / f
+            elif (RAW_DOCS_DIR / f).is_file():
+                p = RAW_DOCS_DIR / f
+            else:
+                p = BASE_DIR / f
+        if p.is_file():
+            targets.append(p)
+        else:
+            log.warning("Target file not found for deletion: %s", f)
+
+    results = []
+    for target in targets:
+        res = purge_document(target)
+        results.append(res)
+    return results
 
 
 def main():

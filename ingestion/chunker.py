@@ -18,9 +18,12 @@ from docling_core.transforms.serializer.markdown import (
 from docling_core.types.doc import DoclingDocument
 from transformers import AutoTokenizer
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-CHUNKS_DIR = BASE_DIR / "db" / "chunked_docs"
-EMBED_MODEL_ID = "BAAI/bge-base-en-v1.5"
+from config import (
+    BASE_DIR,
+    CHUNKED_DOCS_DIR as CHUNKS_DIR,
+    EMBED_MODEL_NAME as EMBED_MODEL_ID,
+)
+
 MAX_TOKENS = 256
 
 log = logging.getLogger(__name__)
