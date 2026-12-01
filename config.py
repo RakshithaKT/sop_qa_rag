@@ -36,3 +36,17 @@ GROQ_URL = os.getenv("GROQ_URL", "https://api.groq.com/openai/v1/chat/completion
 # Server Config
 APP_HOST = os.getenv("APP_HOST", "0.0.0.0")
 APP_PORT = int(os.getenv("APP_PORT", "8000"))
+
+# Per-Model Rate Limits (RPM, RPD, TPM, TPD, ASH, ASD)
+MODEL_RATE_LIMITS: dict[str, dict[str, int | None]] = {
+    "canopylabs/orpheus-arabic-saudi": {"rpm": 10, "rpd": 100, "tpm": 1200, "tpd": 3600},
+    "canopylabs/orpheus-v1-english": {"rpm": 10, "rpd": 100, "tpm": 1200, "tpd": 3600},
+    "meta-llama/llama-prompt-guard-2-22m": {"rpm": 30, "rpd": 14400, "tpm": 15000, "tpd": 500000},
+    "meta-llama/llama-prompt-guard-2-86m": {"rpm": 30, "rpd": 14400, "tpm": 15000, "tpd": 500000},
+    "openai/gpt-oss-120b": {"rpm": 30, "rpd": 1000, "tpm": 8000, "tpd": 200000},
+    "openai/gpt-oss-20b": {"rpm": 30, "rpd": 1000, "tpm": 8000, "tpd": 200000},
+    "openai/gpt-oss-safeguard-20b": {"rpm": 3, "rpd": 1000, "tpm": 2000, "tpd": 200000},
+    "qwen/qwen3.8-27b": {"rpm": 30, "rpd": 1000, "tpm": 8000, "tpd": 200000},
+    "whisper-large-v3": {"rpm": 20, "rpd": 2000, "tpm": None, "tpd": None, "ash": 7200, "asd": 28800},
+    "whisper-large-v3-turbo": {"rpm": 20, "rpd": 2000, "tpm": None, "tpd": None, "ash": 7200, "asd": 28800},
+}

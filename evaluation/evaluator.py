@@ -81,12 +81,18 @@ Context:
 Question: {query}
 Answer:"""
 
-    response = groq_client.chat.completions.create(
-        messages=[
-            {"role": "user", "content": prompt},
-        ], 
-        model=model, 
-        max_tokens= 900
+    from rate_limiter import call_with_rate_limit, estimate_tokens
+
+    response = call_with_rate_limit(
+        model=model,
+        estimated_tokens=estimate_tokens(prompt, max_completion_tokens=900),
+        fn=lambda: groq_client.chat.completions.create(
+            messages=[
+                {"role": "user", "content": prompt},
+            ],
+            model=model,
+            max_tokens=900,
+        ),
     )
     return response.choices[0].message.content.strip()
 

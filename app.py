@@ -13,6 +13,7 @@ from delete_pdf_vec import delete_documents_by_filenames
 from ingestion.chunker import chunk_document
 from ingestion.embedding import embed_and_store_chunks
 from ingestion.parser import calculate_hash, parse_pdf
+from rate_limiter import RateLimitExceeded
 from retrieval.llm import answer_query
 
 logging.basicConfig(
@@ -219,8 +220,15 @@ def user_query(query_data: Any = Body(...)):
     if not query_text.strip():
         return {"error": "Query cannot be empty"}
 
-    result = answer_query(query_text)
-    return result
+    try:
+        result = answer_query(query_text)
+        return result
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": str(int(exc.retry_after) + 1)},
+        )
 
 
 @app.get("/delete_pdf_vec", response_class=HTMLResponse)

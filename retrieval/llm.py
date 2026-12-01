@@ -4,6 +4,7 @@ from typing import Any
 from groq import Groq
 
 from config import GROQ_API_KEY, GROQ_MODEL
+from rate_limiter import call_with_rate_limit, estimate_tokens
 from retrieval.retriever import context_retriever, rerank_chunks
 
 logging.basicConfig(
@@ -39,11 +40,15 @@ Reply ONLY with 'YES' if it requires document lookup, or 'NO' if it does not.
 Question: {query}
 Answer:"""
 
-    response = client.chat.completions.create(
+    response = call_with_rate_limit(
         model=GROQ_MODEL,
-        messages=[{"role": "user", "content": router_prompt}],
-        temperature=0.0,  # Best for classification tasks
-        max_tokens=10,
+        estimated_tokens=estimate_tokens(router_prompt, max_completion_tokens=10),
+        fn=lambda: client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[{"role": "user", "content": router_prompt}],
+            temperature=0.0,  # Best for classification tasks
+            max_tokens=10,
+        ),
     )
     decision = response.choices[0].message.content.strip().upper()
     return "YES" in decision
@@ -70,10 +75,14 @@ Context:
 Question: {query}
 Answer:"""
 
-        response = client.chat.completions.create(
+        response = call_with_rate_limit(
             model=GROQ_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=900,
+            estimated_tokens=estimate_tokens(prompt, max_completion_tokens=900),
+            fn=lambda: client.chat.completions.create(
+                model=GROQ_MODEL,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=900,
+            ),
         )
         return {
             "answer": response.choices[0].message.content,
@@ -82,10 +91,14 @@ Answer:"""
         }
     else:
         # Direct conversational response from the LLM
-        response = client.chat.completions.create(
+        response = call_with_rate_limit(
             model=GROQ_MODEL,
-            messages=[{"role": "user", "content": query}], 
-            max_tokens=900,
+            estimated_tokens=estimate_tokens(query, max_completion_tokens=900),
+            fn=lambda: client.chat.completions.create(
+                model=GROQ_MODEL,
+                messages=[{"role": "user", "content": query}],
+                max_tokens=900,
+            ),
         )
         return {
             "answer": response.choices[0].message.content,
