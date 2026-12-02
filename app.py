@@ -1,8 +1,6 @@
 import hashlib
 import json
 import logging
-import subprocess
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, List
@@ -10,10 +8,13 @@ from typing import Any, List
 from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 
+from config import BASE_DIR, RAW_DOCS_DIR
+from delete_pdf_vec import delete_documents_by_filenames
 from ingestion.chunker import chunk_document
 from ingestion.embedding import embed_and_store_chunks
 from ingestion.parser import calculate_hash, parse_pdf
-from reteival.llm import answer_query
+from rate_limiter import RateLimitExceeded
+from retrieval.llm import answer_query
 
 logging.basicConfig(
     level=logging.INFO,
@@ -21,11 +22,13 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
-BASE_DIR = Path(__file__).resolve().parent
-RAW_DOCS_DIR = BASE_DIR / "db" / "raw_docs"
-RAW_DOCS_DIR.mkdir(parents=True, exist_ok=True)
-
 app = FastAPI(title="SOP QA RAG API")
+
+
+@app.get("/health")
+def health():
+    """Health check probe for container liveness/readiness."""
+    return {"status": "ok", "app": "SOP QA RAG"}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -217,8 +220,15 @@ def user_query(query_data: Any = Body(...)):
     if not query_text.strip():
         return {"error": "Query cannot be empty"}
 
-    result = answer_query(query_text)
-    return result
+    try:
+        result = answer_query(query_text)
+        return result
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": str(int(exc.retry_after) + 1)},
+        )
 
 
 @app.get("/delete_pdf_vec", response_class=HTMLResponse)
@@ -388,7 +398,7 @@ def delete_pdf_vec_page():
 def execute_delete_pdf_vec(payload: dict = Body(...)):
     """
     API endpoint that accepts a list of filenames to delete,
-    runs the delete_pdf_vec.py script, and returns the step-by-step logs.
+    purges them in-process across all layers, and returns structured logs.
     """
     filenames = payload.get("filenames", [])
     if isinstance(filenames, str):
@@ -400,29 +410,21 @@ def execute_delete_pdf_vec(payload: dict = Body(...)):
     # Sanitize filenames to prevent path traversal
     safe_filenames = [Path(f).name for f in filenames if Path(f).name]
 
-    script_path = BASE_DIR / "delete_pdf_vec.py"
-    if not script_path.is_file():
-        raise HTTPException(status_code=500, detail="Deletion script delete_pdf_vec.py not found.")
-
-    cmd = [sys.executable, str(script_path), *safe_filenames]
-    log.info("Running deletion command: %s", " ".join(cmd))
-
+    log.info("Executing deletion for: %s", safe_filenames)
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            check=False,
-            cwd=str(BASE_DIR),
-        )
-
+        results = delete_documents_by_filenames(safe_filenames)
+        output_lines = [
+            f"Successfully processed deletion for {len(results)} document(s):",
+            *[f"  - {r.get('filename')} (Hash: {r.get('hash', 'unknown')[:16]}...)" for r in results]
+        ]
         return {
-            "status": "success" if proc.returncode == 0 else "error",
-            "exit_code": proc.returncode,
-            "output": proc.stdout,
-            "error": proc.stderr,
+            "status": "success",
+            "exit_code": 0,
+            "output": "\n".join(output_lines),
+            "error": "",
             "deleted_files": safe_filenames,
+            "results": results,
         }
     except Exception as e:
-        log.exception("Failed to execute deletion script")
+        log.exception("Failed to execute deletion")
         raise HTTPException(status_code=500, detail=str(e))

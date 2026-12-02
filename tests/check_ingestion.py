@@ -1,13 +1,22 @@
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from qdrant_client import QdrantClient
 
-CHUNKS_DIR = Path("D:/RAGA/sop_qa_rag/db/chunked_docs")
+# Add project root to sys.path
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-COLLECTION = "sop_chunks"
+try:
+    from config import CHUNKED_DOCS_DIR as CHUNKS_DIR, QDRANT_COLLECTION as COLLECTION, QDRANT_URL
+except ImportError:
+    CHUNKS_DIR = PROJECT_ROOT / "db" / "chunked_docs"
+    COLLECTION = "sop_chunks"
+    QDRANT_URL = "http://localhost:6333"
 
 
 def main():
@@ -45,7 +54,7 @@ def main():
         print("No chunk files found. Check CHUNKS_DIR.")
         return
 
-    client = QdrantClient(url="http://localhost:6333")
+    client = QdrantClient(url=QDRANT_URL)
 
     try:
         if not client.collection_exists(COLLECTION):

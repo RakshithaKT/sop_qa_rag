@@ -1,59 +1,246 @@
 import hashlib
 import json
 import logging
+import os
+import shutil
 import time
 from pathlib import Path
+from typing import Optional
 
-from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
-from docling.datamodel.base_models import ConversionStatus, InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions
-from docling.document_converter import DocumentConverter, PdfFormatOption
+from dotenv import load_dotenv
 
-# Configure paths
+from docling.backend.docling_parse_backend import (
+    ThreadedDoclingParseDocumentBackend,
+)
+from docling.datamodel.base_models import (
+    ConversionStatus,
+    InputFormat,
+)
+from docling.datamodel.pipeline_options import (
+    PdfPipelineOptions,
+    PictureDescriptionApiOptions,
+)
+from docling.document_converter import (
+    DocumentConverter,
+    PdfFormatOption,
+)
+
+
+# ============================================================
+# 1. PATH CONFIGURATION
+# ============================================================
+
 BASE_DIR = Path(__file__).resolve().parent.parent
-INPUT_DIR = BASE_DIR / "db" / "raw_docs"
+
+# Load environment variables from sop_qa_rag/.env
+load_dotenv(BASE_DIR / ".env")
+
+RAW_DIR = BASE_DIR / "db" / "raw_docs"
 OUTPUT_DIR = BASE_DIR / "db" / "parsed_docs"
+
+# Align with delete_pdf_vec.py (db/parsed_docs/parsed_manifest.json)
 MANIFEST_PATH = OUTPUT_DIR / "parsed_manifest.json"
+ALT_MANIFEST_PATH = BASE_DIR / "db" / "manifest.json"
+
+RAW_DIR.mkdir(parents=True, exist_ok=True)
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ============================================================
+# 2. LOGGING
+# ============================================================
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
-log = logging.getLogger(__name__)
+
+logger = logging.getLogger(__name__)
+# Keep log alias for backward compatibility
+log = logger
 
 
-def calculate_hash(file_path: Path) -> str:
-    """Calculate the SHA-256 hash of a file."""
+# ============================================================
+# 3. GROQ CONFIGURATION
+# ============================================================
+
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_URL = os.getenv("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
+GROQ_MODEL = os.getenv(
+    "GROQ_VISION_MODEL",
+    os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
+)
+
+
+# ============================================================
+# 4. HASH GENERATION
+# ============================================================
+
+def calculate_file_hash(file_path: Path) -> str:
+    """
+    Generate SHA256 hash for a PDF.
+
+    Reading in chunks avoids loading the entire PDF into memory.
+    """
     sha256 = hashlib.sha256()
-    with file_path.open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+
+    with open(file_path, "rb") as file:
+        while chunk := file.read(1024 * 1024):
             sha256.update(chunk)
+
     return sha256.hexdigest()
 
 
-def parse_pdf(pdf_path: Path) -> tuple[Path, str, bool]:
+# Alias for backward compatibility with app.py and other callers
+calculate_hash = calculate_file_hash
+
+
+# ============================================================
+# 5. MANIFEST MANAGEMENT
+# ============================================================
+
+def load_manifest() -> dict:
     """
-    Parse a single PDF using Docling if not already parsed.
-    Returns (output_json_path, file_hash, is_newly_parsed)
+    Load previously processed document hashes.
+
+    Manifest format:
+    {
+        "sha256_hash": "sha256_hash.json"
+    }
     """
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     manifest = {}
+
+    # Primary manifest path (db/parsed_docs/parsed_manifest.json)
     if MANIFEST_PATH.exists():
         try:
-            with MANIFEST_PATH.open("r", encoding="utf-8") as file:
-                manifest = json.load(file)
-        except Exception:
-            manifest = {}
+            with open(MANIFEST_PATH, "r", encoding="utf-8") as file:
+                loaded = json.load(file)
+            if isinstance(loaded, dict):
+                manifest = loaded
+            else:
+                logger.warning("Invalid manifest format in %s.", MANIFEST_PATH)
+        except (json.JSONDecodeError, OSError) as error:
+            logger.warning("Could not load manifest from %s: %s", MANIFEST_PATH, error)
 
-    file_hash = calculate_hash(pdf_path)
-    output_path = OUTPUT_DIR / f"{file_hash}.json"
+    # Fallback to secondary/legacy manifest (db/manifest.json) if primary is empty
+    if not manifest and ALT_MANIFEST_PATH.exists() and ALT_MANIFEST_PATH != MANIFEST_PATH:
+        try:
+            with open(ALT_MANIFEST_PATH, "r", encoding="utf-8") as file:
+                loaded = json.load(file)
+            if isinstance(loaded, dict):
+                manifest = loaded
+        except (json.JSONDecodeError, OSError):
+            pass
 
-    if file_hash in manifest and output_path.is_file():
-        log.info("Already parsed: %s (%s)", pdf_path.name, file_hash)
-        return output_path, file_hash, False
+    return manifest
 
+
+def _atomic_write_json(target_path: Path, data: dict) -> None:
+    """Write JSON data atomically to target_path with retry on Windows file locks."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = target_path.with_suffix(".tmp")
+
+    with open(temp_path, "w", encoding="utf-8") as file:
+        json.dump(data, file, indent=4)
+        file.write("\n")
+
+    for attempt in range(5):
+        try:
+            temp_path.replace(target_path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                # Direct copy fallback if atomic replace is locked
+                shutil.copyfile(temp_path, target_path)
+                temp_path.unlink(missing_ok=True)
+                return
+            time.sleep(0.1)
+
+
+def save_manifest(manifest: dict) -> None:
+    """
+    Save manifest atomically to avoid corrupting it
+    if the program stops during writing.
+    """
+    _atomic_write_json(MANIFEST_PATH, manifest)
+
+    # Sync secondary manifest if it already exists to maintain consistency
+    if ALT_MANIFEST_PATH != MANIFEST_PATH and ALT_MANIFEST_PATH.exists():
+        try:
+            _atomic_write_json(ALT_MANIFEST_PATH, manifest)
+        except Exception as error:
+            logger.debug("Could not sync alt manifest %s: %s", ALT_MANIFEST_PATH, error)
+
+
+# ============================================================
+# 6. DOCLING PIPELINE CONFIGURATION
+# ============================================================
+
+def create_converter() -> DocumentConverter:
+    """
+    Configure the standard Docling PDF pipeline.
+
+    Features:
+    - OCR
+    - Table structure extraction
+    - Page image generation
+    - Picture-region detection
+    - Groq VLM picture descriptions (enabled when GROQ_API_KEY is available)
+    """
     pipeline_options = PdfPipelineOptions()
+
+    # ---------------- OCR ----------------
+    pipeline_options.do_ocr = True
+
+    # ---------------- TABLE EXTRACTION ----------------
+    pipeline_options.do_table_structure = True
+
+    # ---------------- PAGE IMAGES ----------------
     pipeline_options.generate_page_images = True
+
+    # ---------------- PICTURE DESCRIPTION ----------------
+    if GROQ_API_KEY:
+        pipeline_options.do_picture_description = True
+        # Permit Docling to send detected picture images to Groq.
+        pipeline_options.enable_remote_services = True
+
+        pipeline_options.picture_description_options = (
+            PictureDescriptionApiOptions(
+                url=GROQ_URL,
+                headers={
+                    "Authorization": f"Bearer {GROQ_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                params={
+                    "model": GROQ_MODEL,
+                    "temperature": 0.2,
+                    "max_tokens": 1024,
+                },
+                prompt=(
+                    "You are analyzing a technical electronics document. "
+                    "Describe the visual content accurately and systematically. "
+                    "Identify visible electronic components, circuit symbols, "
+                    "connections, component identifiers, labels, values, "
+                    "pin names, and circuit topology. "
+                    "Explain how the visible components are connected when "
+                    "the connections can be determined from the image. "
+                    "Preserve exact component identifiers and numerical values "
+                    "whenever they are readable. "
+                    "Do not guess or invent unreadable labels, values, "
+                    "or connections. Explicitly mention when information "
+                    "cannot be read from the image."
+                ),
+                scale=2.0,
+                picture_area_threshold=0.01,
+                concurrency=1,
+                timeout=90,
+            )
+        )
+    else:
+        logger.warning(
+            "GROQ_API_KEY environment variable is missing. "
+            "Picture description enrichment is disabled."
+        )
 
     converter = DocumentConverter(
         format_options={
@@ -64,148 +251,179 @@ def parse_pdf(pdf_path: Path) -> tuple[Path, str, bool]:
         }
     )
 
-    result = converter.convert(pdf_path, raises_on_error=True)
-    if result.status in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
-        result.document.save_as_json(output_path)
-        manifest[file_hash] = output_path.name
-        temp_path = OUTPUT_DIR / "parsed_manifest.tmp"
-        with temp_path.open("w", encoding="utf-8") as file:
-            json.dump(manifest, file, indent=2)
-            file.write("\n")
-        temp_path.replace(MANIFEST_PATH)
-        log.info("Successfully parsed: %s -> %s", pdf_path.name, output_path.name)
-        return output_path, file_hash, True
-    else:
-        raise RuntimeError(f"Conversion failed for {pdf_path.name}")
+    return converter
 
+
+# ============================================================
+# 7. PARSE A SINGLE PDF
+# ============================================================
+
+def parse_pdf(
+    pdf_path: Path,
+    converter: Optional[DocumentConverter] = None,
+) -> tuple[Path, str, bool]:
+    """
+    Parse one PDF and save its DoclingDocument as JSON.
+
+    Returns:
+        tuple[Path, str, bool]: (output_json_path, file_hash, is_newly_parsed)
+    """
+    pdf_path = Path(pdf_path)
+    logger.info("Processing: %s", pdf_path.name)
+
+    # Generate hash.
+    file_hash = calculate_file_hash(pdf_path)
+
+    output_filename = f"{file_hash}.json"
+    output_path = OUTPUT_DIR / output_filename
+
+    manifest = load_manifest()
+
+    # Check if already successfully parsed with valid non-empty file
+    if output_path.is_file() and output_path.stat().st_size > 0:
+        if file_hash not in manifest:
+            manifest[file_hash] = output_filename
+            save_manifest(manifest)
+        logger.info("Parsed JSON already exists: %s", output_filename)
+        return output_path, file_hash, False
+
+    if converter is None:
+        converter = create_converter()
+
+    result = converter.convert(pdf_path)
+    status = result.status
+
+    logger.info(
+        "Conversion status for %s: %s",
+        pdf_path.name,
+        status,
+    )
+
+    # Save both successful and partial results.
+    if status not in {
+        ConversionStatus.SUCCESS,
+        ConversionStatus.PARTIAL_SUCCESS,
+    }:
+        logger.error(
+            "Conversion failed for %s",
+            pdf_path.name,
+        )
+        for error in getattr(result, "errors", []):
+            logger.error("%s", error)
+        raise RuntimeError(f"Conversion failed for {pdf_path.name} with status {status}")
+
+    # Ensure a document is available.
+    if result.document is None:
+        logger.error(
+            "No DoclingDocument returned for %s",
+            pdf_path.name,
+        )
+        raise RuntimeError(f"No DoclingDocument returned for {pdf_path.name}")
+
+    # Save structured DoclingDocument JSON.
+    result.document.save_as_json(output_path)
+    logger.info(
+        "Saved parsed document: %s",
+        output_path,
+    )
+
+    # Report conversion errors/warnings, if any.
+    for error in getattr(result, "errors", []):
+        logger.warning(
+            "Conversion warning for %s: %s",
+            pdf_path.name,
+            error,
+        )
+
+    # Update manifest atomically after JSON is successfully saved
+    manifest = load_manifest()
+    manifest[file_hash] = output_filename
+    save_manifest(manifest)
+
+    return output_path, file_hash, True
+
+
+# ============================================================
+# 8. PROCESS ALL PDFs
+# ============================================================
 
 def main():
-    start_time = time.perf_counter()
-
-    if not INPUT_DIR.is_dir():
-        raise NotADirectoryError(f"Input folder not found: {INPUT_DIR}")
-
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    # Load previously parsed hashes.
-    if MANIFEST_PATH.exists():
-        with MANIFEST_PATH.open("r", encoding="utf-8") as file:
-            manifest = json.load(file)
-        if not isinstance(manifest, dict):
-            raise ValueError("Invalid manifest format.")
-    else:
-        manifest = {}
-
-    pdf_files = []
-    skipped_non_pdf = 0
-    skipped_parsed = 0
-
-    # Find PDFs that have not been parsed successfully.
-    for path in sorted(INPUT_DIR.iterdir()):
-        if not path.is_file():
-            continue
-
-        if path.suffix.lower() != ".pdf":
-            log.info("Skipping non-PDF: %s", path.name)
-            skipped_non_pdf += 1
-            continue
-
-        file_hash = calculate_hash(path)
-        output_path = OUTPUT_DIR / f"{file_hash}.md"
-
-        if file_hash in manifest and output_path.is_file():
-            log.info("Already parsed: %s", path.name)
-            skipped_parsed += 1
-            continue
-
-        pdf_files.append((path, file_hash))
+    pdf_files = sorted(
+        [p for p in RAW_DIR.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"]
+    )
 
     if not pdf_files:
-        log.info("No new PDFs to parse.")
-        log.info(
-            "Skipped: %d already parsed, %d non-PDF files.",
-            skipped_parsed,
-            skipped_non_pdf,
+        logger.warning(
+            "No PDF files found in: %s",
+            RAW_DIR,
         )
         return
 
-    # Configure Docling.
-    pipeline_options = PdfPipelineOptions()
-    pipeline_options.generate_page_images = True
+    logger.info("Found %d PDF files.", len(pdf_files))
 
-    converter = DocumentConverter(
-        format_options={
-            InputFormat.PDF: PdfFormatOption(
-                pipeline_options=pipeline_options,
-                backend=ThreadedDoclingParseDocumentBackend,
-            )
-        }
-    )
+    manifest = load_manifest()
 
-    successful = 0
-    partial = 0
-    failed = 0
+    # Create converter once and reuse it across files
+    converter = create_converter()
 
-    # Convert and export one PDF at a time.
-    for path, file_hash in pdf_files:
+    processed_count = 0
+    skipped_count = 0
+    failed_count = 0
+
+    for pdf_path in pdf_files:
         try:
-            result = converter.convert(path, raises_on_error=False)
+            file_hash = calculate_file_hash(pdf_path)
 
-            if result.status == ConversionStatus.SUCCESS:
-                output_path = OUTPUT_DIR / f"{file_hash}.json"
+            output_filename = f"{file_hash}.json"
+            output_path = OUTPUT_DIR / output_filename
 
-                result.document.save_as_json(output_path)
+            # Check manifest and actual non-empty output file.
+            if (
+                file_hash in manifest
+                and output_path.is_file()
+                and output_path.stat().st_size > 0
+            ):
+                logger.info(
+                    "Skipping already processed PDF: %s",
+                    pdf_path.name,
+                )
+                skipped_count += 1
+                continue
 
-                # Record only after successful Markdown export.
-                manifest[file_hash] = output_path.name
+            # Parse document.
+            output_path, _, is_newly_parsed = parse_pdf(
+                pdf_path=pdf_path,
+                converter=converter,
+            )
 
-                # Persist progress after each successful PDF.
-                temp_path = OUTPUT_DIR / "parsed_manifest.tmp"
-                with temp_path.open("w", encoding="utf-8") as file:
-                    json.dump(manifest, file, indent=2)
-                    file.write("\n")
-                temp_path.replace(MANIFEST_PATH)
-
-                log.info("Parsed: %s -> %s", path.name, output_path.name)
-                successful += 1
-
-            elif result.status == ConversionStatus.PARTIAL_SUCCESS:
-                partial += 1
-                log.warning("Partially converted: %s", path.name)
-
-                for error in result.errors:
-                    log.warning("%s", error.error_message)
-
+            if is_newly_parsed:
+                processed_count += 1
             else:
-                failed += 1
-                log.error("Conversion failed: %s", path.name)
-
-                for error in result.errors:
-                    log.error("%s", error.error_message)
+                skipped_count += 1
 
         except Exception:
-            failed += 1
-            log.exception("Error processing: %s", path.name)
+            logger.exception(
+                "Failed to process file: %s",
+                pdf_path.name,
+            )
+            failed_count += 1
 
-    log.info(
-        "Finished in %.2f seconds. Successful: %d, partial: %d, "
-        "failed: %d, already parsed: %d, non-PDF: %d.",
-        time.perf_counter() - start_time,
-        successful,
-        partial,
-        failed,
-        skipped_parsed,
-        skipped_non_pdf,
-    )
+    # ========================================================
+    # 9. FINAL SUMMARY
+    # ========================================================
 
-    if failed or partial:
-        raise RuntimeError(
-            f"Parsing finished with {failed} failures "
-            f"and {partial} partial conversions."
-        )
+    logger.info("=" * 55)
+    logger.info("PARSING COMPLETED")
+    logger.info("=" * 55)
+
+    logger.info("Total PDFs       : %d", len(pdf_files))
+    logger.info("Newly processed  : %d", processed_count)
+    logger.info("Skipped          : %d", skipped_count)
+    logger.info("Failed           : %d", failed_count)
+
+    logger.info("Parsed documents : %s", OUTPUT_DIR)
+    logger.info("Manifest         : %s", MANIFEST_PATH)
 
 
 if __name__ == "__main__":
     main()
-
-

@@ -1,56 +1,158 @@
 [
   {
-    "user_input": "What commercial EDA tools does the LaMDA framework interface with?",
-    "reference": "LaMDA interfaces with Cadence Virtuoso Spectre, Keysight Advanced Design System (ADS), and AMD Vivado.",
+    "user_input": "How many initial records were retrieved in the Systematic Literature Review on generative AI in electronic circuit design, and how many articles were finally selected for detailed analysis?",
+    "reference": "The initial keyword search retrieved 967 records, and after filtering, screening, and full-text eligibility review, 30 articles were finally selected for detailed analysis.",
     "reference_contexts": [
-      "These files are used by commercial EDA tools, including Cadence Virtuoso Spectre, Keysight Advanced Design System (ADS), and AMD Vivado, which are interfaced through command scripts for batch-mode operation."
+      "The outcome of this step was 967 records.",
+      "Following this last eligibility review, 30 articles were picked to be analyzed in more detail."
     ]
   },
   {
-    "user_input": "Which generative AI model from the survey is most suited for generating realistic noisy samples, and how does this contrast with the LLMs used in the LaMDA framework for RF design?",
-    "reference": "According to the survey, Generative Adversarial Networks (GANs) are highly robust and can synthesize noisy samples for training. In contrast, the LaMDA framework utilizes Large Language Models (LLMs), specifically models like OpenAI's o1, to generate Keysight ADS compliant netlists for RF antenna design through text-based prompts rather than adversarial training.",
+    "user_input": "How does the LaMDA framework protect confidential Process Design Kit (PDK) information during analogue circuit design?",
+    "reference": "LaMDA keeps confidential PDK details out of the LLM prompt to preserve intellectual property confidentiality. Instead, after the LLM generates a raw Spectre-compatible netlist, a local Python post-processing module binds the PDK-dependent information, such as model file paths, NMOS/PMOS device specifications, device mappings, and corner sections.",
     "reference_contexts": [
-      "GAN ... High - can synthesize noisy samples for training",
-      "We used OpenAI o1 model through a chat-based option, to generate Keysight ADS compliant netlists."
+      "Importantly, PDK-dependent information (model inclusion, device mappings, corner sections for the TSMC 180 nm BCD kit) is applied during this local binding step after the raw LLM netlist is generated, producing a PDK-bound, Spectre-compatible netlist while keeping confidential PDK details hidden from the LLM.",
+      "PDK information is not embedded at the prompt level to preserve Intellectual Property (IP) confidentiality. The inclusion of the PDK-related specifications is performed afterwards. Specifically, a Python module post-processes the LLM-generated netlist, including PDK paths to model files and NMOS/PMOS device specifications."
     ]
   },
   {
-    "user_input": "What are the primary applications of Graph Neural Networks (GNNs) in electronic circuit design according to the proposed taxonomy?",
-    "reference": "GNNs are primarily used for tasks like predicting how well a circuit will work, checking layout rules, finding hardware Trojans, and analyzing reliability because they effectively capture relational information in graph-structured data.",
+    "user_input": "What speedup does the LCDA framework achieve in software-hardware co-design for Compute-in-Memory (CiM) DNN accelerators, and what is the primary reason for this improvement?",
+    "reference": "The LCDA framework achieves a 25x speedup compared to state-of-the-art methods while maintaining similar performance levels. This improvement is largely due to the pre-trained LLM's ability to intelligently select design attributes, avoiding the \"cold-start\" problem that traditional co-design optimizers face when randomly guessing design specifications.",
     "reference_contexts": [
-      "This makes them great for things like predicting how well a circuit will work, checking layout rules, finding hardware Trojans, and analyzing reliability."
+      "The study demonstrates the efficacy of LCDA by co-designing DNN topology and CiM DNN accelerators, achieving a substantial 25x speedup compared to state-of-the-art methods while maintaining similar performance levels.",
+      "This speedup is due in large part to the ability of the pre-trained LLM to intelligently decide on design attributes avoiding the \"cold-start\" problem that traditional co-design optimizers face when random guessing design specifications."
     ]
   },
   {
-    "user_input": "In the LaMDA FPGA design flow, what happens after the LLM generates a Verilog HDL script, and what is the success rate for the LUT objective?",
-    "reference": "After the LLM generates the Verilog HDL script, the AMD Vivado EDA tool performs design instantiation, simulation, synthesis, and implementation. When taking into account input objectives, 45% of the problems satisfied the LUT objective in at least one run out of five attempts.",
+    "user_input": "According to the comprehensive survey on generative AI in circuit design, which model family ranks highest in time efficiency and scalability, and what are its typical training cost and inference latency?",
+    "reference": "Reinforcement Learning (RL) ranks highest in time efficiency (92%) and scalability (88%). In the computational and energy efficiency analysis, RL has a training cost of 800-1500 GFLOPs and an inference latency of 5-12 ms per design instance.",
     "reference_contexts": [
-      "Once the AMD Vivado EDA tool performed the design instantiation, simulation, synthesis, and implementation, we collected relevant information from reports and log files for further data analysis.",
-      "the 45% of the problems satisfied the LUT objective in at least one run out of the 5 attempts"
+      "The statistics indicate that both strategies have their own performance signature: RL was the top-ranked strategy in terms of time efficiency (92%) and scalability (88%).",
+      "RL | Training Cost (GFLOPs): 800-1500 | Inference Latency (ms): 5-12 | Energy per Inference (mJ): 8-15 | Memory Footprint (MB): 150-250"
     ]
   },
   {
-    "user_input": "What is a Large Language Model (LLM) in the context of electronic design automation?",
-    "reference": "An LLM is an advanced artificial intelligence system trained on vast amounts of text data that can understand and generate human-like text. In electronic design automation, LLMs are used to write hardware description languages (like Verilog), generate testbenches, and assist engineers with schematic designs and debugging.",
+    "user_input": "What intellectual property bottleneck do Pan et al. identify when deploying LLMs in EDA, and how does the LaMDA framework mitigate a related confidentiality risk in its analogue design flow?",
+    "reference": "Pan et al. identify that companies may be reluctant to share sensitive, proprietary design data required to train LLMs due to fears of intellectual property theft or leakage of confidential information. LaMDA mitigates a related risk in its analogue flow by omitting PDK information from the LLM prompt and instead binding confidential PDK model files, device mappings, and corner sections locally via a Python post-processing step after the raw netlist is generated.",
+    "reference_contexts": [
+      "Companies may be reluctant to share sensitive design data needed to train these models, fearing intellectual property theft or leakage of confidential information.",
+      "Importantly, PDK-dependent information (model inclusion, device mappings, corner sections for the TSMC 180 nm BCD kit) is applied during this local binding step after the raw LLM netlist is generated, producing a PDK-bound, Spectre-compatible netlist while keeping confidential PDK details hidden from the LLM."
+    ]
+  },
+  {
+    "user_input": "In the LaMDA microstrip patch antenna case study, why did the first iteration fail, at which iteration was the target reflection coefficient first met, and what was the final S11 value?",
+    "reference": "Iteration 1 failed due to a runtime error related to a component's terminal specification. The target reflection coefficient of S11 below -10 dB was first achieved at iteration 9 (S11 = -11.3 dB) and further refined at iteration 10 (S11 = -16.7 dB).",
+    "reference_contexts": [
+      "Iteration 1 failed due to a runtime error related to a component's terminal specification.",
+      "The framework successfully achieved the requested target performance of a reflection coefficient, S11, below -10 dB. The required performance was achieved at iteration 9 (S11 = -11.3 dB) and further refined at iteration 10 (S11 = -16.7 dB)."
+    ]
+  },
+  {
+    "user_input": "How prevalent is Cadence Virtuoso among simulation tools in the generative AI circuit design survey, and what specific version and technology node of Cadence Spectre does the LaMDA framework use?",
+    "reference": "In the generative AI circuit design survey, Cadence Virtuoso is the most commonly used simulation tool at 22% usage. In the LaMDA framework, analogue simulations are run using Cadence Spectre (MMSIM 15.10.627; Spectre 15.1.0.627.isr12) with TSMC 180 nm BCD models at the typical-typical (TT) corner, a 5 V supply voltage, and 27 C.",
+    "reference_contexts": [
+      "The most commonly used instrument is the Cadence Virtuoso with 22%, since it is so basic in the analog and mixed-signal systems.",
+      "All analogue simulations were run using Cadence Spectre (MMSIM 15.10.627; Spectre 15.1.0.627.isr12) with the TSMC 180 nm BCD models at typical-typical (TT) corner, supply voltage (VDD) = 5 V, and temperature (T) = 27 C."
+    ]
+  },
+  {
+    "user_input": "How does VerilogCoder locate functional mistakes in RTL code, and how much does its agent framework improve the pass rates of GPT-4 Turbo and Llama 3 on VerilogEval-Human v2?",
+    "reference": "VerilogCoder uses a task-based planning technique to extract circuit signals and transitions along with an abstract syntax tree (AST)-based waveform tracing tool that lets the LLM backtrace signals to find functional mistakes. On VerilogEval-Human v2, its agent framework boosts GPT-4 Turbo's pass rate from 60.3% to 94.2% (a 33.9 percentage point increase) and Llama 3's pass rate from 41.7% to 67.3% (a 25.6 percentage point increase).",
+    "reference_contexts": [
+      "Then, VerilogCoder [26] develops a novel task-based planning technique to extract circuit signal and transition and an abstract syntax tree based waveform tracing tool to let the LLM backtrace signals to find functional mistakes.",
+      "Notably, based on VerilogEval-Human v2 [45], VerilogCoder can achieve a pass rate of 94.2% (67.3%) using GPT-4 Turbo (Llama 3), whereas using GPT-4 Turbo (Llama 3) without its agent framework only achieves a 60.3% (41.7%) pass rate."
+    ]
+  },
+  {
+    "user_input": "Which Explainable AI (XAI) methods are recommended for GANs, VAEs, GNNs, and RL in the generative AI circuit design survey?",
+    "reference": "The survey recommends SHAP and LIME for GANs (to analyze feature contributions), LIME for VAEs (to explain the latent representation), Attention Mechanisms for GNNs (to understand node and edge influence), and Policy Interpretation methods for RL (to explain action policies and state-action relationships).",
+    "reference_contexts": [
+      "SHAP and LIME are proposed as explicable methods of GANs because they analyze the contribution of features in model outputs and require a large amount of data and high complexity.",
+      "LIME is applied in VAEs to explain the latent space and generate data, especially where data is limited and the complexity is moderate. GNNs are recommended to have attention mechanisms to understand the effect of nodes and edges on graph structures, which requires a large amount of data and complexity. Policy Interpretation methods in reinforcement learning explain decision-making and state-action relationships, which are applicable when intermediate data requirements are needed and the problem is high-dimensional."
+    ]
+  },
+  {
+    "user_input": "Why do both Heidari & Passerone and Pan et al. emphasize graph representations for circuit design, and how does LaMDA use a graph-based representation in its RF design flow?",
+    "reference": "Heidari & Passerone note that GNNs naturally model circuits as graphs where nodes represent components and edges represent connections, capturing structural relationships that standard neural networks miss. Pan et al. explain that purely textual representations overlook intricate component dependencies and suggest using a GNN as an encoder for LLMs to improve graph understanding. In LaMDA's RF flow, because Keysight ADS cannot automatically convert a netlist into a schematic, the framework creates a graph-based netlist representation as an intermediate circuit diagram to verify connectivity and provide a foundation for GNN-based error handling.",
+    "reference_contexts": [
+      "Lastly, GNNs are especially suited for circuit design because they naturally represent circuits as graphs, where nodes correspond to components and edges to connections [22, 23].",
+      "Using a GNN as an encoder for an LLM [7, 23] is a promising direction to enhance the LLM's graph understanding.",
+      "Currently, Keysight ADS cannot automatically convert a netlist into a schematic. To overcome this, we proposed a graph-based netlist representation that acts as an intermediate circuit diagram and provides a foundation for error handling in complex designs using graph neural networks."
+    ]
+  },
+  {
+    "user_input": "What is the PrefixLM architecture described in the LLM for EDA survey, and which model series uses it for code generation?",
+    "reference": "PrefixLM is a transformer architecture that enables full visible attention across prior input tokens while masking attention to future tokens during generation. Because it excels at understanding full user inputs, the CodeGen series trains with this architecture for code generation.",
+    "reference_contexts": [
+      "Additionally, there is a new architecture called PrefixLM [50] that enables full visible attention in prior input tokens and masks the attention of future tokens in generation. PrefixLM is good at tasks that need to highly understand the full user input, so the CodeGen series is training this architecture for code generation."
+    ]
+  },
+  {
+    "user_input": "Across the five LLMs evaluated in the LaMDA study, which model had the highest average response time for the OTA design, and which model was the only one to fully satisfy the OTA target under unconstrained prompt conditions?",
+    "reference": "OpenAI's o1 model exhibited the highest average response time for the OTA design at 16 seconds, and it was also the only model to fully satisfy the OTA target under unconstrained conditions.",
+    "reference_contexts": [
+      "In the OTA example, o1 exhibited the highest average response time (16 seconds) and variability, followed by GPT-4o-mini (10 seconds), while DeepSeek Chat v3.1 averaged 7 seconds, GPT-4o 5 seconds and Codestral 2508 3 seconds.",
+      "Under unconstrained conditions, o1 was the only model to fully satisfy the target, followed by GPT-4o."
+    ]
+  },
+  {
+    "user_input": "Based on the inference energy figure cited by Pan et al. for LLaMA3-70B, how much total energy in kWh would 500 iterative prompt-and-response queries consume?",
+    "reference": "According to Pan et al., a single text-based prompt and response query to LLaMA3-70B uses 2.26 x 10^-3 kWh (0.00226 kWh) of energy. Multiplying 0.00226 kWh by 500 queries results in a total energy consumption of 1.13 kWh.",
+    "reference_contexts": [
+      "For example, a single text-based prompt and response query to LLaMA3-70B uses 2.26 x 10^-3 kWh of energy [27], which when considering the highly iterative process of designing with an LLM is significant."
+    ]
+  },
+  {
+    "user_input": "What percentage of reviewed studies in the generative AI circuit design survey used small datasets, and what percentage used large datasets?",
+    "reference": "Small datasets were used in 59.5% of the reviewed studies, whereas large datasets were used in only 5.4% of applications.",
+    "reference_contexts": [
+      "The use of small datasets is preponderant with 59.5%, which implies that most of the reviewed studies utilized small data, probably because of the difficulty of collection, complexity of research, or proof-of-concept design.",
+      "large datasets are present in only 5.4% of applications, although they are crucial in enhancing accuracy and generalization in AI-based models."
+    ]
+  },
+  {
+    "user_input": "How do BetterV and RTLCoder differ in their methods for improving Verilog code generation beyond naive Supervised Fine-Tuning (SFT)?",
+    "reference": "BetterV combines SFT with controlled generation by decomposing conditional token probabilities using Bayes' rule and using a TinyLlama-based Verilog discriminator to guide its CodeLlama-7B-Instruct generator toward preferred tokens. In contrast, RTLCoder adopts a data-oriented approach on Mistral-7B, using an automated GPT-based flow to generate Verilog datasets and assigning quality scores to RTL design candidates that are fed into the model during fine-tuning.",
+    "reference_contexts": [
+      "Specifically, BetterV [44] decomposed the conditional probability of the token during generation using Bayesian rule and used a generative discriminator to modify the conditional probability, thus controlling the token generation to prefer desired tokens. RTLCoder [35] adopted a different, data-oriented approach of assigning scores to the RTL design candidates, which are further fed to the model during the fine-tuning process.",
+      "RTLCoder [35] | Mistral-7B | SFT with Verilog Scoring | RTLCoder proposes an automated GPT-based Verilog dataset generation flow and further fine-tunes an LLM on scored Verilog examples.",
+      "BetterV [44] | CodeLlama-7B-Instruct + TinyLlama | SFT and Controlled Generation | BetterV uses a TinyLlama-based Verilog discriminator to guide the CodeLlama-based Verilog generator model."
+    ]
+  },
+  {
+    "user_input": "Which LLM, EDA tool version, and target FPGA hardware were used to evaluate the LaMDA FPGA design flow on the ResBench dataset?",
+    "reference": "The LaMDA FPGA evaluation used OpenAI GPT-4o (with max_tokens = 3000, temperature = 1.5, and top_p = 0.75), AMD Vivado 2024.1, and the AMD Zynq 7020 FPGA (xc7z020clg400-1).",
+    "reference_contexts": [
+      "We used OpenAI GPT-4o to generate Verilog HDL scripts. The LLM model was configured as follows: max_tokens = 3000, temperature = 1.5, top_p = 0.75, as in the ResBench work41. We interfaced the AMD Vivado 2024.1 EDA tool with LaMDA for FPGA design, simulation, synthesis, and implementation. The AMD Zynq 7020 FPGA (xc7z020clg400-1) was used to implement the designs."
+    ]
+  },
+  {
+    "user_input": "According to the selection flowchart in the generative AI circuit design survey, which model should be chosen if data availability is not limited and high accuracy is required?",
+    "reference": "When data availability is not limited, the flowchart transitions to Generative Adversarial Networks (GANs) and then evaluates whether high accuracy is required; when high accuracy is required, it recommends using Reinforcement Learning (RL).",
+    "reference_contexts": [
+      "The first choice is the size of datasets: VAE is more likely to be used in cases of limited data: small datasets are necessary to learn compact latent representations; GAN is more appropriate in cases when large datasets are accessible and realistic samples need to be generated. The second choice concerns performance and structural needs: the RL should be used when the very high accuracy and policy optimization are required, since it allows the exploration and exploitation of new solutions to be used iteratively",
+      "Is Data Availability Limited? -> No -> Use Generative Adversarial Network (GAN) -> Is High Accuracy Required? -> Yes -> Use Reinforcement Learning (RL)"
+    ]
+  },
+  {
+    "user_input": "How do the LLM-based analog design methods AnalogCoder and ADO-LLM (from Pan et al.) differ from the VAE-based AMS circuit optimization method by Hyun and Nam (from Heidari & Passerone)?",
+    "reference": "AnalogCoder uses a feedback-enhanced LLM loop that reads functional checks and simulation outputs to iteratively refine circuit topologies, and ADO-LLM combines an LLM with Bayesian optimization to inject domain knowledge into the search process. In contrast, Hyun and Nam use a multi-stage Artificial Neural Network (ANN) regression model combined with a Variational Autoencoder (VAE) across coarse and fine simulation steps to model Process, Voltage, and Temperature (PVT) variations and reduce training errors from limited input data.",
+    "reference_contexts": [
+      "AnalogCoder [29] designs a feedback-enhanced method for topology generation, of which the LLM reads the functional check and simulation results to iteratively refine the generated circuits and enlarge the circuit library for retrieval for future generation. ADO-LLM [67] incorporates an LLM with Bayesian optimization to infuse the domain knowledge given by the LLM in the search process to enhance effectiveness.",
+      "Also, Hyun and Nam [64]'s goal was to find the best way to build Analog Mixed-Signal (AMS) circuits by setting up a multiple-stage regression modeling method. A regression model was made for the target circuit that included changes in Process Voltage and Temperature (PVT). An Artificial Neural Network (ANN) was used to create the model. The ANN modeling process was split into coarse and fine simulation steps. To lower training error caused by not having enough input data, a VAE structure was used."
+    ]
+  },
+  {
+    "user_input": "What is Process, Voltage, and Temperature (PVT) variation in integrated circuit design, and why must engineers account for it?",
+    "reference": "Process, Voltage, and Temperature (PVT) variation refers to fluctuations in semiconductor fabrication parameters (process), power supply levels (voltage), and operating thermal conditions (temperature). Engineers must account for PVT corners because these variations shift transistor characteristics, timing delays, and power consumption, meaning a circuit that works under ideal nominal conditions could fail under real-world manufacturing and operating extremes.",
     "reference_contexts": []
   },
   {
-    "user_input": "What is the main advantage of the VAE \u2192 RL hybrid strategy over using just pure RL for design-space exploration?",
-    "reference": "The VAE \u2192 RL strategy uses a Variational Autoencoder to compress design parameters into a compact latent manifold. This allows the Reinforcement Learning (RL) agent to explore this space much faster and makes policy learning more stable by removing noise from the inputs, reducing exploration time compared to operating in the raw design space.",
+    "user_input": "In the LaMDA ResBench evaluation, 56 FPGA problems were each executed 5 times, and 73% of the problems passed implementation in at least one run. How many total runs were executed, and approximately how many problems passed implementation?",
+    "reference": "Executing 56 problems 5 times each results in 280 total runs (56 x 5 = 280). With 73% of the 56 problems passing implementation in at least one run, approximately 41 problems passed (0.73 x 56 = 40.88).",
     "reference_contexts": [
-      "For vast design spaces, VAE\u2192RL compresses a lot of design parameters into a smooth latent manifold that an RL agent can explore quickly. This frequently cuts down on exploration time and makes policy learning more stable by removing noise from inputs."
+      "We repeated this process for all 56 problems and ran each problem 5 times to account for the randomness of the LLM.",
+      "By examining the pass rate patterns, we observed that the LLM performance is promising until the implementation stage (with 73% of the problem passing at least one run out of the 5 attempts)."
     ]
-  },
-  {
-    "user_input": "How much did the token count decrease when the LaMDA RF prompt was optimized?",
-    "reference": "The original prompt required approximately 128,000 tokens, and the optimized prompt required about 26,000 tokens, resulting in a reduction of approximately 80%.",
-    "reference_contexts": [
-      "The original prompt required approximately 128000 tokens, whereas the optimised prompt required approximately 26000 tokens, corresponding to a reduction of approximately 80%."
-    ]
-  },
-  {
-    "user_input": "If an LLM takes 6 seconds to generate a script and the EDA tool takes 114 seconds to implement it, what is the total execution time for 5 iterations?",
-    "reference": "The total execution time for one iteration is 120 seconds (6 seconds for the LLM + 114 seconds for the EDA tool). For 5 iterations, the total execution time is 600 seconds, or 10 minutes.",
-    "reference_contexts": []
   }
 ]
