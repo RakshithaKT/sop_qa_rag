@@ -8,11 +8,11 @@ from typing import Any, List
 from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 
-from config import BASE_DIR, RAW_DOCS_DIR
-from delete_pdf_vec import delete_documents_by_filenames
-from ingestion.chunker import chunk_document
-from ingestion.embedding import embed_and_store_chunks
-from ingestion.parser import calculate_hash, parse_pdf
+from config import BASE_DIR
+from delete_pdf_vec import delete_documents_by_ids, list_indexed_documents
+from ingestion.chunker import chunk_docling_document
+from ingestion.embedding import document_exists_in_qdrant, embed_and_store_chunks
+from ingestion.parser import parse_pdf_bytes
 from rate_limiter import RateLimitExceeded
 from retrieval.llm import answer_query
 
@@ -155,36 +155,45 @@ def index():
 @app.post("/")
 async def upload_doc(new_pdf: UploadFile = File(...)):
     """
-    1. Read uploaded PDF bytes and compute SHA-256 hash.
-    2. Save to db/raw_docs/ if not existing.
-    3. Check if already parsed / indexed via SHA-256 hash.
-    4. Automatically run parser -> chunker -> embedding to vector DB (Qdrant).
+    1. Read uploaded PDF bytes and compute SHA-256 hash (document_id).
+    2. Check if document_id is already indexed in Qdrant (skip re-parsing if present).
+    3. Parse PDF in memory -> chunk -> embed -> store chunks, metadata & embeddings in Qdrant.
+    Neither raw PDFs nor parsed JSONs are saved to disk.
     """
     content = await new_pdf.read()
     file_hash = hashlib.sha256(content).hexdigest()
-    filename = new_pdf.filename or f"{file_hash}.pdf"
-    
-    # Save raw file
-    raw_pdf_path = RAW_DOCS_DIR / filename
-    if not raw_pdf_path.exists():
-        with raw_pdf_path.open("wb") as f:
-            f.write(content)
-        log.info("Saved new PDF to %s", raw_pdf_path)
-    else:
-        log.info("PDF with name %s already exists in raw_docs", filename)
+    filename = Path(new_pdf.filename or f"{file_hash}.pdf").name
 
-    # 1. Parse PDF (Docling)
-    parsed_json_path, _, is_newly_parsed = parse_pdf(raw_pdf_path)
+    # Fast duplicate check in Qdrant before parsing
+    if document_exists_in_qdrant(file_hash):
+        log.info("Document '%s' (ID: %s) already indexed in Qdrant.", filename, file_hash)
+        return {
+            "status": "success",
+            "message": "Document already indexed. No new chunks added.",
+            "filename": filename,
+            "document_id": file_hash,
+            "sha256": file_hash,
+            "already_existed": True,
+            "total_chunks": 0,
+            "new_embeddings_stored": 0,
+        }
 
-    # 2. Chunking (HybridChunker)
-    chunks_file_path, chunk_records = chunk_document(parsed_json_path)
+    # 1. Parse PDF from bytes without saving raw PDF or parsed JSON to disk
+    doc, file_hash = parse_pdf_bytes(content, filename=filename)
 
-    # 3. Embedding and storing into Qdrant
+    # 2. Chunking in memory (HybridChunker)
+    chunk_records = chunk_docling_document(
+        doc=doc,
+        document_id=file_hash,
+        source_document=filename,
+    )
+
+    # 3. Embedding and storing chunks, metadata & embeddings into Qdrant
     new_points_added = embed_and_store_chunks(chunk_records)
 
     message = (
         "Document already indexed. No new chunks added."
-        if not is_newly_parsed and new_points_added == 0
+        if new_points_added == 0
         else f"Document processed successfully. {new_points_added} new chunks stored in vector DB."
     )
 
@@ -192,11 +201,11 @@ async def upload_doc(new_pdf: UploadFile = File(...)):
         "status": "success",
         "message": message,
         "filename": filename,
+        "document_id": file_hash,
         "sha256": file_hash,
-        "already_existed": not is_newly_parsed,
+        "already_existed": new_points_added == 0,
         "total_chunks": len(chunk_records),
         "new_embeddings_stored": new_points_added,
-        "parsed_json": parsed_json_path.name,
     }
 
 
@@ -234,31 +243,26 @@ def user_query(query_data: Any = Body(...)):
 @app.get("/delete_pdf_vec", response_class=HTMLResponse)
 def delete_pdf_vec_page():
     """
-    UI displaying all existing raw PDFs with selection checkboxes.
-    Allows user to select files and trigger the deletion script.
+    UI displaying all indexed documents tracked in Qdrant by document_id.
+    Allows user to select documents and delete their chunks, metadata, and embeddings directly from Qdrant.
     """
-    pdf_files = sorted(RAW_DOCS_DIR.glob("*.pdf"), key=lambda p: p.stat().st_mtime, reverse=True)
-    
+    indexed_docs = list_indexed_documents()
+
     file_rows = ""
-    for f in pdf_files:
-        try:
-            f_hash = calculate_hash(f)
-            short_hash = f_hash[:16] + "..."
-            size_kb = f"{f.stat().st_size / 1024:.1f} KB"
-            mtime = datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
-        except Exception:
-            short_hash = "N/A"
-            size_kb = "N/A"
-            mtime = "N/A"
-            f_hash = ""
+    for doc in indexed_docs:
+        doc_id = doc.get("document_id", "")
+        short_id = f"{doc_id[:16]}..." if len(doc_id) > 16 else doc_id
+        source_name = doc.get("source_document", "unknown")
+        chunk_count = doc.get("chunk_count", 0)
+        uploaded_at = doc.get("uploaded_at", "N/A")
 
         file_rows += f"""
         <tr>
-            <td style="text-align: center;"><input type="checkbox" name="selected_pdf" value="{f.name}" class="file-chk"></td>
-            <td style="font-weight: 500;">{f.name}</td>
-            <td style="font-family: monospace; font-size: 12px; color: #475569;" title="{f_hash}">{short_hash}</td>
-            <td style="color: #64748b; font-size: 13px;">{size_kb}</td>
-            <td style="color: #64748b; font-size: 13px;">{mtime}</td>
+            <td style="text-align: center;"><input type="checkbox" name="selected_doc" value="{doc_id}" data-name="{source_name}" class="file-chk"></td>
+            <td style="font-weight: 500;">{source_name}</td>
+            <td style="font-family: monospace; font-size: 12px; color: #475569;" title="{doc_id}">{short_id}</td>
+            <td style="color: #64748b; font-size: 13px;">{chunk_count}</td>
+            <td style="color: #64748b; font-size: 13px;">{uploaded_at}</td>
         </tr>
         """
 
@@ -266,7 +270,7 @@ def delete_pdf_vec_page():
         file_rows = """
         <tr>
             <td colspan="5" style="text-align: center; color: #64748b; padding: 20px;">
-                No raw PDF documents found in <code>db/raw_docs/</code>.
+                No indexed PDF documents found in Qdrant vector database.
             </td>
         </tr>
         """
@@ -309,8 +313,8 @@ def delete_pdf_vec_page():
             </div>
 
             <div class="badge-warn">
-                ⚠️ <strong>Note:</strong> Executing deletion will purge the document across all layers:
-                the <strong>raw PDF</strong>, the <strong>parsed Docling JSON</strong> (and manifest), the <strong>chunk JSONs</strong>, and the <strong>vector embeddings in Qdrant</strong>.
+                ⚠️ <strong>Note:</strong> Executing deletion will purge the selected document's
+                <strong>chunks, metadata, and vector embeddings</strong> directly from Qdrant.
             </div>
 
             <div class="actions-bar" style="margin-bottom: 12px; margin-top: 0;">
@@ -327,9 +331,9 @@ def delete_pdf_vec_page():
                         <tr>
                             <th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllHeader" onclick="toggleSelect(this.checked)"></th>
                             <th>Filename</th>
-                            <th>SHA-256 Hash</th>
-                            <th>Size</th>
-                            <th>Last Modified</th>
+                            <th>Document ID (SHA-256)</th>
+                            <th>Chunks</th>
+                            <th>Uploaded At</th>
                         </tr>
                     </thead>
                     <tbody id="fileTableBody">
@@ -349,13 +353,15 @@ def delete_pdf_vec_page():
             }}
 
             async function executeDeletion() {{
-                const selected = Array.from(document.querySelectorAll('.file-chk:checked')).map(c => c.value);
-                if (selected.length === 0) {{
+                const checked = Array.from(document.querySelectorAll('.file-chk:checked'));
+                const selectedIds = checked.map(c => c.value);
+                const selectedLabels = checked.map(c => `${{c.dataset.name}} (${{c.value.slice(0, 12)}}...)`);
+                if (selectedIds.length === 0) {{
                     alert("Please select at least one document to delete.");
                     return;
                 }}
 
-                const confirmMsg = `Are you sure you want to permanently delete ${{selected.length}} file(s) and all their embeddings from Qdrant?\\n\\n` + selected.join('\\n');
+                const confirmMsg = `Are you sure you want to permanently delete ${{selectedIds.length}} document(s) and all their chunks, metadata, and embeddings from Qdrant?\\n\\n` + selectedLabels.join('\\n');
                 if (!confirm(confirmMsg)) return;
 
                 const btn = document.getElementById('deleteBtn');
@@ -363,13 +369,13 @@ def delete_pdf_vec_page():
                 btn.disabled = true;
                 btn.innerText = 'Deleting...';
                 consoleBox.style.display = 'block';
-                consoleBox.innerText = 'Invoking delete_pdf_vec.py script to purge documents...\\n';
+                consoleBox.innerText = 'Deleting selected document chunks, metadata, and embeddings from Qdrant...\\n';
 
                 try {{
                     const response = await fetch('/delete_pdf_vec', {{
                         method: 'POST',
                         headers: {{ 'Content-Type': 'application/json' }},
-                        body: JSON.stringify({{ filenames: selected }})
+                        body: JSON.stringify({{ document_ids: selectedIds }})
                     }});
                     const data = await response.json();
                     
@@ -378,7 +384,7 @@ def delete_pdf_vec_page():
                         consoleBox.innerText += '\\n--- Deletion finished successfully. Refreshing page in 3 seconds... ---';
                         setTimeout(() => {{ window.location.reload(); }}, 3000);
                     }} else {{
-                        consoleBox.innerText += '\\nError: ' + (data.error || data.output || 'Unknown error');
+                        consoleBox.innerText += '\\nError: ' + (data.error || data.output || data.detail || 'Unknown error');
                     }}
                 }} catch (err) {{
                     consoleBox.innerText += '\\nRequest failed: ' + err.message;
@@ -397,34 +403,35 @@ def delete_pdf_vec_page():
 @app.post("/delete_pdf_vec")
 def execute_delete_pdf_vec(payload: dict = Body(...)):
     """
-    API endpoint that accepts a list of filenames to delete,
-    purges them in-process across all layers, and returns structured logs.
+    API endpoint that accepts a list of document_ids to delete,
+    and purges their chunks, metadata, and embeddings directly from Qdrant.
     """
-    filenames = payload.get("filenames", [])
-    if isinstance(filenames, str):
-        filenames = [filenames]
+    document_ids = payload.get("document_ids") or payload.get("filenames") or []
+    if isinstance(document_ids, str):
+        document_ids = [document_ids]
 
-    if not filenames:
-        raise HTTPException(status_code=400, detail="No filenames provided for deletion.")
+    document_ids = [str(d).strip() for d in document_ids if str(d).strip()]
+    if not document_ids:
+        raise HTTPException(status_code=400, detail="No document_ids provided for deletion.")
 
-    # Sanitize filenames to prevent path traversal
-    safe_filenames = [Path(f).name for f in filenames if Path(f).name]
-
-    log.info("Executing deletion for: %s", safe_filenames)
+    log.info("Executing Qdrant deletion for document_ids: %s", document_ids)
     try:
-        results = delete_documents_by_filenames(safe_filenames)
+        results = delete_documents_by_ids(document_ids)
         output_lines = [
-            f"Successfully processed deletion for {len(results)} document(s):",
-            *[f"  - {r.get('filename')} (Hash: {r.get('hash', 'unknown')[:16]}...)" for r in results]
+            f"Successfully deleted {len(results)} document(s) from Qdrant:",
+            *[
+                f"  - Document ID: {r.get('document_id', 'unknown')[:16]}... ({r.get('deleted_chunks', 0)} chunk(s) removed)"
+                for r in results
+            ],
         ]
         return {
             "status": "success",
             "exit_code": 0,
             "output": "\n".join(output_lines),
             "error": "",
-            "deleted_files": safe_filenames,
+            "deleted_document_ids": document_ids,
             "results": results,
         }
     except Exception as e:
-        log.exception("Failed to execute deletion")
+        log.exception("Failed to execute Qdrant deletion")
         raise HTTPException(status_code=500, detail=str(e))

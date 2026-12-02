@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import Optional
@@ -257,6 +258,72 @@ def create_converter() -> DocumentConverter:
 # ============================================================
 # 7. PARSE A SINGLE PDF
 # ============================================================
+
+def parse_pdf_bytes(
+    pdf_bytes: bytes,
+    filename: str = "document.pdf",
+    converter: Optional[DocumentConverter] = None,
+):
+    """
+    Parse PDF bytes without persisting the raw PDF or parsed JSON to disk.
+    Uses a temporary directory solely for Docling conversion and cleans up immediately.
+    Returns:
+        tuple[DoclingDocument, str]: (doc, file_hash)
+    """
+    file_hash = hashlib.sha256(pdf_bytes).hexdigest()
+    safe_name = Path(filename).name or f"{file_hash}.pdf"
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_pdf_path = Path(tmp_dir) / safe_name
+        tmp_pdf_path.write_bytes(pdf_bytes)
+        doc, _ = parse_pdf_in_memory(tmp_pdf_path, converter=converter)
+
+    return doc, file_hash
+
+
+def parse_pdf_in_memory(
+    pdf_path: Path,
+    converter: Optional[DocumentConverter] = None,
+):
+    """
+    Parse one PDF and return (DoclingDocument, file_hash) in memory
+    without saving parsed JSON files to disk.
+    """
+    pdf_path = Path(pdf_path)
+    logger.info("Processing in memory: %s", pdf_path.name)
+
+    file_hash = calculate_file_hash(pdf_path)
+
+    if converter is None:
+        converter = create_converter()
+
+    result = converter.convert(pdf_path)
+    status = result.status
+
+    logger.info(
+        "Conversion status for %s: %s",
+        pdf_path.name,
+        status,
+    )
+
+    if status not in {
+        ConversionStatus.SUCCESS,
+        ConversionStatus.PARTIAL_SUCCESS,
+    }:
+        logger.error("Conversion failed for %s", pdf_path.name)
+        for error in getattr(result, "errors", []):
+            logger.error("%s", error)
+        raise RuntimeError(f"Conversion failed for {pdf_path.name} with status {status}")
+
+    if result.document is None:
+        logger.error("No DoclingDocument returned for %s", pdf_path.name)
+        raise RuntimeError(f"No DoclingDocument returned for {pdf_path.name}")
+
+    for error in getattr(result, "errors", []):
+        logger.warning("Conversion warning for %s: %s", pdf_path.name, error)
+
+    return result.document, file_hash
+
 
 def parse_pdf(
     pdf_path: Path,

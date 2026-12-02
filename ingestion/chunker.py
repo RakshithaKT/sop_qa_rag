@@ -92,6 +92,64 @@ def get_page_expander() -> PageChunkExpander:
     return _page_expander
 
 
+def chunk_docling_document(
+    doc: DoclingDocument,
+    document_id: str,
+    source_document: str,
+) -> list[dict]:
+    """
+    Chunks an in-memory DoclingDocument and returns chunk records
+    ready for embedding and storage in Qdrant.
+    """
+    chunker = get_chunker()
+    chunks = list(chunker.chunk(dl_doc=doc))
+
+    expander = get_page_expander()
+    serializer = chunker.serializer_provider.get_serializer(doc=doc)
+
+    page_cache: dict[tuple[int, ...], str] = {}
+    records = []
+
+    for i, chunk in enumerate(chunks):
+        page_nos = sorted(
+            list(
+                {
+                    prov.page_no
+                    for item in chunk.meta.doc_items
+                    for prov in getattr(item, "prov", [])
+                }
+            )
+        )
+        page_key = tuple(page_nos)
+
+        if page_key in page_cache:
+            expanded_text = page_cache[page_key]
+        else:
+            try:
+                expanded_chunk = expander.expand(chunk=chunk, dl_doc=doc, serializer=serializer)
+                expanded_text = expanded_chunk.text
+            except Exception as e:
+                log.debug("Page expansion fallback for chunk %d: %s", i, e)
+                expanded_text = chunk.text
+            if page_key:
+                page_cache[page_key] = expanded_text
+
+        contextualized_text = chunker.contextualize(chunk=chunk)
+
+        records.append(
+            {
+                "chunk_index": i,
+                "text": contextualized_text,
+                "source_document": source_document,
+                "document_id": document_id,
+                "page_numbers": page_nos,
+                "page_expanded_text": expanded_text,
+            }
+        )
+
+    return records
+
+
 def chunk_document(doc_path: Path) -> tuple[Path, list[dict]]:
     """
     Chunks a parsed Docling JSON document and saves chunks to db/chunked_docs/<doc_stem>/chunks.json.
