@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from qdrant_client import QdrantClient, models
@@ -62,7 +63,35 @@ def ensure_collection():
         wait=True,
     )
 
-    log.info("BM25 text index ensured on 'text' field.")
+    client.create_payload_index(
+        collection_name=COLLECTION_NAME,
+        field_name="document_id",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+        wait=True,
+    )
+
+    log.info("BM25 text index and document_id index ensured.")
+
+
+def document_exists_in_qdrant(document_id: str) -> bool:
+    """Check whether any chunks with the given document_id already exist in Qdrant."""
+    client = get_qdrant_client()
+    if not client.collection_exists(COLLECTION_NAME):
+        return False
+
+    result = client.count(
+        collection_name=COLLECTION_NAME,
+        count_filter=models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="document_id",
+                    match=models.MatchValue(value=document_id),
+                )
+            ]
+        ),
+        exact=True,
+    )
+    return result.count > 0
 
 
 def embed_and_store_chunks(records: list[dict]) -> int:
@@ -106,6 +135,8 @@ def embed_and_store_chunks(records: list[dict]) -> int:
     # Identify new chunks.
     new_chunks = {}
 
+    uploaded_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
     for record in records:
         text = record.get("text", "").strip()
 
@@ -124,6 +155,8 @@ def embed_and_store_chunks(records: list[dict]) -> int:
             "source_document": record.get("source_document", "unknown"),
             "document_id": record.get("document_id", "unknown"),
             "chunk_index": record.get("chunk_index"),
+            "page_numbers": record.get("page_numbers", []),
+            "uploaded_at": record.get("uploaded_at", uploaded_at),
         }
 
     if not new_chunks:

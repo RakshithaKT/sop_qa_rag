@@ -228,6 +228,122 @@ def purge_document(pdf_path: Path) -> dict:
     }
 
 
+def list_indexed_documents() -> list[dict]:
+    """
+    Query Qdrant directly and return a summary of all indexed PDFs grouped by document_id.
+    Each entry contains: document_id, source_document, chunk_count, uploaded_at.
+    """
+    from qdrant_client import QdrantClient
+
+    client = QdrantClient(url=QDRANT_URL, timeout=10)
+    try:
+        if not client.collection_exists(COLLECTION_NAME):
+            return []
+
+        docs: dict[str, dict] = {}
+        offset = None
+        while True:
+            points, offset = client.scroll(
+                collection_name=COLLECTION_NAME,
+                limit=1000,
+                offset=offset,
+                with_payload=["document_id", "source_document", "uploaded_at"],
+                with_vectors=False,
+            )
+            for point in points:
+                payload = point.payload or {}
+                doc_id = payload.get("document_id")
+                if not doc_id:
+                    continue
+                if doc_id not in docs:
+                    docs[doc_id] = {
+                        "document_id": doc_id,
+                        "source_document": payload.get("source_document", "unknown"),
+                        "chunk_count": 0,
+                        "uploaded_at": payload.get("uploaded_at", "N/A"),
+                    }
+                docs[doc_id]["chunk_count"] += 1
+            if offset is None:
+                break
+
+        return sorted(
+            docs.values(),
+            key=lambda d: (d.get("uploaded_at") or "", d.get("source_document") or ""),
+            reverse=True,
+        )
+    except Exception as e:
+        log.warning("Could not list documents from Qdrant: %s", e)
+        return []
+    finally:
+        client.close()
+
+
+def delete_documents_by_ids(document_ids: list[str]) -> list[dict]:
+    """
+    Delete all chunks, metadata, and embeddings for the given document_ids directly from Qdrant.
+    """
+    from qdrant_client import QdrantClient, models
+
+    results = []
+    client = QdrantClient(url=QDRANT_URL, timeout=10)
+    try:
+        if not client.collection_exists(COLLECTION_NAME):
+            for doc_id in document_ids:
+                results.append(
+                    {
+                        "document_id": doc_id,
+                        "deleted": False,
+                        "deleted_chunks": 0,
+                        "message": f"Collection '{COLLECTION_NAME}' does not exist.",
+                    }
+                )
+            return results
+
+        for doc_id in document_ids:
+            doc_filter = models.Filter(
+                should=[
+                    models.FieldCondition(
+                        key="document_id",
+                        match=models.MatchValue(value=doc_id),
+                    ),
+                    models.FieldCondition(
+                        key="source_document",
+                        match=models.MatchValue(value=f"{doc_id}.json"),
+                    ),
+                ]
+            )
+            count_before = client.count(
+                collection_name=COLLECTION_NAME,
+                count_filter=doc_filter,
+                exact=True,
+            ).count
+
+            client.delete(
+                collection_name=COLLECTION_NAME,
+                points_selector=models.FilterSelector(filter=doc_filter),
+                wait=True,
+            )
+
+            log.info(
+                "Deleted %d chunk(s) for document_id '%s' from Qdrant collection '%s'",
+                count_before,
+                doc_id,
+                COLLECTION_NAME,
+            )
+            results.append(
+                {
+                    "document_id": doc_id,
+                    "deleted": True,
+                    "deleted_chunks": count_before,
+                    "message": f"Deleted {count_before} chunk(s) from Qdrant.",
+                }
+            )
+    finally:
+        client.close()
+
+    return results
+
+
 def delete_documents_by_filenames(filenames: list[str]) -> list[dict]:
     """
     Programmatic entrypoint to purge documents by filename or path.
