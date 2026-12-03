@@ -1,4 +1,4 @@
-# 📑 SOP QA RAG Pipeline
+#  SOP QA RAG Pipeline
 
 A production-oriented **Retrieval-Augmented Generation (RAG)** application built with **FastAPI**, **Docling**, **Qdrant**, **SentenceTransformers**, and **Groq** for querying Standard Operating Procedures (SOPs) and technical PDF documents.
 
@@ -6,7 +6,7 @@ The system features a **stateless, zero-disk-persistence ingestion pipeline** (r
 
 ---
 
-## ✨ Key Features
+##  Key Features
 
 - **Ephemeral, Layout-Aware PDF Ingestion**:
   - Computes a deterministic SHA-256 `document_id` for every uploaded PDF and checks Qdrant for duplicates before parsing.
@@ -28,7 +28,7 @@ The system features a **stateless, zero-disk-persistence ingestion pipeline** (r
 
 ---
 
-## 🏗️ System Architecture
+##  System Architecture
 
 ```mermaid
 flowchart LR
@@ -60,7 +60,7 @@ flowchart LR
 
 ---
 
-## 🛠️ Tech Stack & Models
+##  Tech Stack & Models
 
 | Component | Technology / Model | Purpose |
 | :--- | :--- | :--- |
@@ -75,7 +75,7 @@ flowchart LR
 
 ---
 
-## 📂 Project Structure
+##  Project Structure
 
 ```text
 sop_qa_rag/
@@ -103,7 +103,7 @@ sop_qa_rag/
 
 ---
 
-## ⚙️ Configuration
+##  Configuration
 
 Copy `.env.example` to `.env` and set your credentials:
 
@@ -130,7 +130,7 @@ APP_PORT=8000
 
 ---
 
-## 🚀 Local Development Setup
+##  Local Development Setup
 
 ### Prerequisites
 - Python `>= 3.12`
@@ -158,7 +158,7 @@ The web UI and API will be available at `http://localhost:8000`.
 
 ---
 
-## 📡 API Reference
+##  API Reference
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -171,7 +171,7 @@ The web UI and API will be available at `http://localhost:8000`.
 
 ---
 
-## 📊 Evaluation
+##  Evaluation
 
 Run the RAGAS evaluation suite against your indexed Qdrant collection:
 
@@ -183,7 +183,7 @@ Outputs `context_precision`, `context_recall`, `faithfulness`, and `answer_relev
 
 ---
 
-## 🐳 Dockerization & Render Deployment Roadmap
+##  Dockerization & Render Deployment Roadmap
 
 > **Status**: Planned (next phase). Below is the target architecture and checklist for containerizing and deploying to **Render**.
 
