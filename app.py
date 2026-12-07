@@ -1,4 +1,5 @@
 import hashlib
+import html
 import json
 import logging
 from datetime import datetime
@@ -23,6 +24,14 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 app = FastAPI(title="SOP QA RAG API")
+TEMPLATES_DIR = BASE_DIR / "templates"
+
+
+def _render_template(template_name: str, **replacements: str) -> HTMLResponse:
+    content = (TEMPLATES_DIR / template_name).read_text(encoding="utf-8")
+    for key, value in replacements.items():
+        content = content.replace(f"{{{{{key}}}}}", str(value))
+    return HTMLResponse(content=content)
 
 
 @app.get("/health")
@@ -31,124 +40,43 @@ def health():
     return {"status": "ok", "app": "SOP QA RAG"}
 
 
+@app.get("/documents")
+def get_documents():
+    """Return all indexed document names and metadata from Qdrant."""
+    try:
+        docs = list_indexed_documents()
+    except Exception:
+        docs = []
+    return {"documents": docs}
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
-    """Simple UI with file browsing & upload, plus query interaction."""
-    html_content = """
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>SOP QA RAG Assistant</title>
-        <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f7f9fa; margin: 0; padding: 30px; color: #333; }
-            .container { max-width: 760px; margin: 0 auto; background: #fff; padding: 25px 30px; border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }
-            h1 { font-size: 1.6rem; color: #1a202c; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; }
-            h2 { font-size: 1.2rem; color: #2d3748; margin-top: 25px; margin-bottom: 12px; }
-            .section { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px; margin-bottom: 20px; }
-            input[type="file"] { display: block; margin-bottom: 12px; font-size: 14px; }
-            input[type="text"] { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; margin-bottom: 12px; }
-            button { background-color: #2563eb; color: white; border: none; border-radius: 6px; padding: 10px 18px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s; }
-            button:hover { background-color: #1d4ed8; }
-            button:disabled { background-color: #94a3b8; cursor: not-allowed; }
-            .status { margin-top: 12px; font-size: 14px; white-space: pre-wrap; font-family: monospace; background: #0f172a; color: #f8fafc; padding: 12px; border-radius: 6px; display: none; }
-            .sources { margin-top: 10px; font-size: 13px; color: #64748b; }
-            .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #e0e7ff; color: #3730a3; margin-top: 5px; }
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px;">
-                <h1 style="margin: 0; border-bottom: none; padding-bottom: 0;">📑 SOP QA RAG Pipeline</h1>
-                <a href="/delete_pdf_vec" style="color: #dc2626; text-decoration: none; font-weight: 500; font-size: 14px; padding: 6px 12px; border: 1px solid #fca5a5; border-radius: 6px; background: #fef2f2; transition: background 0.2s;">🗑️ Delete PDFs & Vectors</a>
-            </div>
-            
-            <div class="section">
-                <h2>1. Upload SOP PDF Document</h2>
-                <form id="uploadForm">
-                    <input type="file" id="pdfFile" accept=".pdf" required />
-                    <button type="submit" id="uploadBtn">Browse Device & Upload</button>
-                </form>
-                <div id="uploadStatus" class="status"></div>
-            </div>
+    """Render the main SOP QA RAG workspace UI."""
+    try:
+        indexed_docs = list_indexed_documents()
+    except Exception:
+        indexed_docs = []
 
-            <div class="section">
-                <h2>2. Ask a Question</h2>
-                <form id="queryForm">
-                    <input type="text" id="userQuery" placeholder="Ask question based on uploaded SOPs..." required />
-                    <button type="submit" id="queryBtn">Submit Query</button>
-                </form>
-                <div id="queryStatus" class="status"></div>
-            </div>
-        </div>
+    indexed_count = len(indexed_docs)
+    label = f"{indexed_count} PDF indexed" if indexed_count == 1 else f"{indexed_count} PDFs indexed"
 
-        <script>
-            const uploadForm = document.getElementById('uploadForm');
-            const uploadStatus = document.getElementById('uploadStatus');
-            const uploadBtn = document.getElementById('uploadBtn');
+    if indexed_docs:
+        doc_items = "\n".join(
+            f'<li class="doc-item" title="{html.escape(doc.get("document_id", ""))}">'
+            f'<span class="doc-dot"></span>'
+            f'<span class="doc-name">{html.escape(doc.get("source_document", "unknown"))}</span>'
+            f'</li>'
+            for doc in indexed_docs
+        )
+    else:
+        doc_items = '<li class="doc-empty">No documents uploaded yet.</li>'
 
-            uploadForm.onsubmit = async (e) => {
-                e.preventDefault();
-                const fileInput = document.getElementById('pdfFile');
-                if (!fileInput.files.length) return;
-
-                const file = fileInput.files[0];
-                const formData = new FormData();
-                formData.append('new_pdf', file);
-
-                uploadBtn.disabled = true;
-                uploadStatus.style.display = 'block';
-                uploadStatus.innerText = 'Processing: Uploading, verifying hash, parsing with Docling, chunking & storing into Qdrant vector DB... Please wait.';
-
-                try {
-                    const res = await fetch('/upload', {
-                        method: 'POST',
-                        body: formData
-                    });
-                    const data = await res.json();
-                    uploadStatus.innerText = JSON.stringify(data, null, 2);
-                } catch (err) {
-                    uploadStatus.innerText = 'Error: ' + err.message;
-                } finally {
-                    uploadBtn.disabled = false;
-                }
-            };
-
-            const queryForm = document.getElementById('queryForm');
-            const queryStatus = document.getElementById('queryStatus');
-            const queryBtn = document.getElementById('queryBtn');
-
-            queryForm.onsubmit = async (e) => {
-                e.preventDefault();
-                const query = document.getElementById('userQuery').value;
-                if (!query) return;
-
-                queryBtn.disabled = true;
-                queryStatus.style.display = 'block';
-                queryStatus.innerText = 'Thinking and querying Qdrant vector database...';
-
-                try {
-                    const res = await fetch('/llm_endpoint', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ query: query })
-                    });
-                    const data = await res.json();
-                    queryStatus.innerText = (data.answer || JSON.stringify(data, null, 2)) + 
-                        (data.sources && data.sources.length ? '\\n\\nSources: ' + data.sources.join(', ') : '') +
-                        (data.retrieval_performed !== undefined ? '\\nRetrieval performed: ' + data.retrieval_performed : '');
-                } catch (err) {
-                    queryStatus.innerText = 'Error: ' + err.message;
-                } finally {
-                    queryBtn.disabled = false;
-                }
-            };
-        </script>
-    </body>
-    </html>
-    """
-    return HTMLResponse(content=html_content)
+    return _render_template(
+        "index.html",
+        INDEXED_COUNT_LABEL=label,
+        UPLOADED_DOCS_ITEMS=doc_items,
+    )
 
 
 @app.post("/upload")
@@ -250,154 +178,36 @@ def delete_pdf_vec_page():
 
     file_rows = ""
     for doc in indexed_docs:
-        doc_id = doc.get("document_id", "")
-        short_id = f"{doc_id[:16]}..." if len(doc_id) > 16 else doc_id
-        source_name = doc.get("source_document", "unknown")
-        chunk_count = doc.get("chunk_count", 0)
-        uploaded_at = doc.get("uploaded_at", "N/A")
+        doc_id = html.escape(doc.get("document_id", ""))
+        short_id = f"{doc_id[:16]}...{doc_id[-8:]}" if len(doc_id) > 24 else doc_id
+        source_name = html.escape(doc.get("source_document", "unknown"))
+        chunk_count = int(doc.get("chunk_count", 0))
+        uploaded_at = html.escape(str(doc.get("uploaded_at", "N/A")))
 
         file_rows += f"""
         <tr>
-            <td style="text-align: center;"><input type="checkbox" name="selected_doc" value="{doc_id}" data-name="{source_name}" class="file-chk"></td>
+            <td class="col-check"><input type="checkbox" name="selected_doc" value="{doc_id}" data-name="{source_name}" class="file-chk"></td>
             <td style="font-weight: 500;">{source_name}</td>
-            <td style="font-family: monospace; font-size: 12px; color: #475569;" title="{doc_id}">{short_id}</td>
-            <td style="color: #64748b; font-size: 13px;">{chunk_count}</td>
-            <td style="color: #64748b; font-size: 13px;">{uploaded_at}</td>
+            <td class="col-hash" title="{doc_id}">{short_id}</td>
+            <td class="col-chunks">{chunk_count}</td>
+            <td class="col-date">{uploaded_at}</td>
         </tr>
         """
 
     if not file_rows:
         file_rows = """
         <tr>
-            <td colspan="5" style="text-align: center; color: #64748b; padding: 20px;">
+            <td colspan="5" style="text-align: center; color: #64748b; padding: 28px;">
                 No indexed PDF documents found in Qdrant vector database.
             </td>
         </tr>
         """
 
-    html_content = f"""
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Delete PDFs & Vectors - SOP QA RAG</title>
-        <style>
-            body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f7f9fa; margin: 0; padding: 30px; color: #333; }}
-            .container {{ max-width: 860px; margin: 0 auto; background: #fff; padding: 25px 30px; border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); }}
-            .header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 20px; }}
-            h1 {{ font-size: 1.5rem; color: #1a202c; margin: 0; }}
-            .nav-link {{ color: #2563eb; text-decoration: none; font-size: 14px; font-weight: 500; }}
-            .nav-link:hover {{ text-decoration: underline; }}
-            .table-container {{ margin-top: 15px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }}
-            table {{ width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }}
-            th {{ background: #f8fafc; padding: 12px 14px; font-weight: 600; color: #475569; border-bottom: 1px solid #e2e8f0; }}
-            td {{ padding: 10px 14px; border-bottom: 1px solid #f1f5f9; }}
-            tr:hover {{ background-color: #f8fafc; }}
-            .actions-bar {{ display: flex; justify-content: space-between; align-items: center; margin-top: 18px; }}
-            .btn {{ padding: 9px 16px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; border: none; transition: background 0.2s; }}
-            .btn-danger {{ background-color: #dc2626; color: white; }}
-            .btn-danger:hover {{ background-color: #b91c1c; }}
-            .btn-danger:disabled {{ background-color: #f87171; cursor: not-allowed; }}
-            .btn-secondary {{ background-color: #e2e8f0; color: #334155; }}
-            .btn-secondary:hover {{ background-color: #cbd5e1; }}
-            .status-box {{ margin-top: 20px; background: #0f172a; color: #f8fafc; padding: 16px; border-radius: 8px; font-family: monospace; font-size: 13px; white-space: pre-wrap; display: none; max-height: 350px; overflow-y: auto; }}
-            .badge-warn {{ background: #fef3c7; color: #92400e; padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 15px; border: 1px solid #fde68a; }}
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <div class="header">
-                <h1>🗑️ Delete PDFs & Vector Embeddings</h1>
-                <a href="/" class="nav-link">← Back to Q&A Pipeline</a>
-            </div>
-
-            <div class="badge-warn">
-                ⚠️ <strong>Note:</strong> Executing deletion will purge the selected document's
-                <strong>chunks, metadata, and vector embeddings</strong> directly from Qdrant.
-            </div>
-
-            <div class="actions-bar" style="margin-bottom: 12px; margin-top: 0;">
-                <div>
-                    <button type="button" class="btn btn-secondary" onclick="toggleSelect(true)">Select All</button>
-                    <button type="button" class="btn btn-secondary" onclick="toggleSelect(false)">Deselect All</button>
-                </div>
-                <button type="button" id="deleteBtn" class="btn btn-danger" onclick="executeDeletion()">Execute Deletion</button>
-            </div>
-
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr>
-                            <th style="width: 40px; text-align: center;"><input type="checkbox" id="selectAllHeader" onclick="toggleSelect(this.checked)"></th>
-                            <th>Filename</th>
-                            <th>Document ID (SHA-256)</th>
-                            <th>Chunks</th>
-                            <th>Uploaded At</th>
-                        </tr>
-                    </thead>
-                    <tbody id="fileTableBody">
-                        {file_rows}
-                    </tbody>
-                </table>
-            </div>
-
-            <div id="outputConsole" class="status-box"></div>
-        </div>
-
-        <script>
-            function toggleSelect(state) {{
-                document.querySelectorAll('.file-chk').forEach(chk => chk.checked = state);
-                const headerChk = document.getElementById('selectAllHeader');
-                if (headerChk) headerChk.checked = state;
-            }}
-
-            async function executeDeletion() {{
-                const checked = Array.from(document.querySelectorAll('.file-chk:checked'));
-                const selectedIds = checked.map(c => c.value);
-                const selectedLabels = checked.map(c => `${{c.dataset.name}} (${{c.value.slice(0, 12)}}...)`);
-                if (selectedIds.length === 0) {{
-                    alert("Please select at least one document to delete.");
-                    return;
-                }}
-
-                const confirmMsg = `Are you sure you want to permanently delete ${{selectedIds.length}} document(s) and all their chunks, metadata, and embeddings from Qdrant?\\n\\n` + selectedLabels.join('\\n');
-                if (!confirm(confirmMsg)) return;
-
-                const btn = document.getElementById('deleteBtn');
-                const consoleBox = document.getElementById('outputConsole');
-                btn.disabled = true;
-                btn.innerText = 'Deleting...';
-                consoleBox.style.display = 'block';
-                consoleBox.innerText = 'Deleting selected document chunks, metadata, and embeddings from Qdrant...\\n';
-
-                try {{
-                    const response = await fetch('/delete_pdf_vec', {{
-                        method: 'POST',
-                        headers: {{ 'Content-Type': 'application/json' }},
-                        body: JSON.stringify({{ document_ids: selectedIds }})
-                    }});
-                    const data = await response.json();
-                    
-                    if (data.status === 'success') {{
-                        consoleBox.innerText += '\\n' + data.output;
-                        consoleBox.innerText += '\\n--- Deletion finished successfully. Refreshing page in 3 seconds... ---';
-                        setTimeout(() => {{ window.location.reload(); }}, 3000);
-                    }} else {{
-                        consoleBox.innerText += '\\nError: ' + (data.error || data.output || data.detail || 'Unknown error');
-                    }}
-                }} catch (err) {{
-                    consoleBox.innerText += '\\nRequest failed: ' + err.message;
-                }} finally {{
-                    btn.disabled = false;
-                    btn.innerText = 'Execute Deletion';
-                }}
-            }}
-        </script>
-    </body>
-    </html>
-    """
-    return HTMLResponse(content=html_content)
+    return _render_template(
+        "delete.html",
+        TOTAL_DOCS=str(len(indexed_docs)),
+        FILE_ROWS=file_rows,
+    )
 
 
 @app.post("/delete_pdf_vec")

@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SOP QA RAG Pipeline</title>
+    <style>
+        :root {
+            --bg-page: #050507;
+            --bg-card: #0b0c10;
+            --bg-input: #07080b;
+            --border-subtle: #1c1f26;
+            --border-dashed: #272b36;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent-btn: #f1f5f9;
+            --accent-btn-hover: #e2e8f0;
+            --accent-btn-text: #090a0f;
+            --danger-bg: rgba(127, 29, 29, 0.2);
+            --danger-border: rgba(220, 38, 38, 0.35);
+            --danger-text: #fca5a5;
+            --success-bg: rgba(16, 185, 129, 0.08);
+            --success-border: rgba(16, 185, 129, 0.3);
+            --success-text: #6ee7b7;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .navbar {
+            border-bottom: 1px solid var(--border-subtle);
+            padding: 16px 32px;
+        }
+
+        .nav-inner {
+            max-width: 1120px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            letter-spacing: -0.01em;
+        }
+
+        .brand-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background-color: #f8fafc;
+            display: inline-block;
+        }
+
+        .delete-nav-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--danger-text);
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 500;
+            padding: 7px 14px;
+            border-radius: 7px;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .delete-nav-btn:hover {
+            background: rgba(127, 29, 29, 0.35);
+            border-color: rgba(248, 113, 113, 0.55);
+        }
+
+        .main-wrapper {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 36px 32px 60px;
+        }
+
+        .workspace-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-bottom: 14px;
+            margin-bottom: 24px;
+            border-bottom: 1px solid var(--border-subtle);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 11px;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
+        }
+
+        .workspace-count {
+            letter-spacing: 0.02em;
+            color: var(--text-muted);
+        }
+
+        .workspace-layout {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 20px;
+            align-items: start;
+        }
+
+        .main-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            min-width: 0;
+        }
+
+        @media (max-width: 860px) {
+            .workspace-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .card h2 {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin: 0 0 16px 0;
+        }
+
+        .sidebar-card {
+            max-height: calc(100vh - 200px);
+            min-height: 360px;
+        }
+
+        .doc-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .doc-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-subtle);
+            border-radius: 8px;
+            font-size: 13px;
+            color: var(--text-primary);
+        }
+
+        .doc-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background-color: #64748b;
+            flex-shrink: 0;
+        }
+
+        .doc-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .doc-empty {
+            font-size: 13px;
+            color: var(--text-muted);
+            padding: 12px 4px;
+        }
+
+        .query-form {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        textarea {
+            width: 100%;
+            height: 130px;
+            min-height: 110px;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            padding: 14px 16px;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 13.5px;
+            line-height: 1.5;
+            resize: vertical;
+            outline: none;
+            transition: border-color 0.15s ease;
+        }
+
+        textarea::placeholder {
+            color: var(--text-muted);
+        }
+
+        textarea:focus {
+            border-color: #334155;
+        }
+
+        .query-actions {
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .upload-form {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .dropzone {
+            border: 1px dashed var(--border-dashed);
+            background-color: var(--bg-input);
+            border-radius: 10px;
+            padding: 28px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .dropzone:hover,
+        .dropzone.dragover {
+            border-color: #475569;
+            background-color: #0e1017;
+        }
+
+        .dropzone-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            background-color: #13161f;
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-secondary);
+            margin-bottom: 2px;
+        }
+
+        .dropzone-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .dropzone-sub {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 11px;
+            color: var(--text-muted);
+            word-break: break-all;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .btn-primary {
+            background-color: var(--accent-btn);
+            color: var(--accent-btn-text);
+            border: none;
+            border-radius: 8px;
+            padding: 11px 18px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.15s ease, opacity 0.15s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .btn-primary:hover {
+            background-color: var(--accent-btn-hover);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-full {
+            width: 100%;
+        }
+
+        .status {
+            margin-top: 16px;
+            font-size: 12.5px;
+            line-height: 1.55;
+            white-space: pre-wrap;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            background: #07080b;
+            color: #e2e8f0;
+            border: 1px solid var(--border-subtle);
+            padding: 14px;
+            border-radius: 8px;
+            display: none;
+            max-height: 280px;
+            overflow-y: auto;
+        }
+
+        .status.success {
+            background: var(--success-bg);
+            border-color: var(--success-border);
+            color: var(--success-text);
+        }
+    </style>
+</head>
+<body>
+    <header class="navbar">
+        <div class="nav-inner">
+            <div class="brand">
+                <span class="brand-dot"></span>
+                <span>SOP QA RAG Pipeline</span>
+            </div>
+            <a href="/delete_pdf_vec" class="delete-nav-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+                Delete PDFs &amp; Vectors
+            </a>
+        </div>
+    </header>
+
+    <main class="main-wrapper">
+        <div class="workspace-bar">
+            <span>DOCUMENT INGESTION &amp; RETRIEVAL WORKSPACE</span>
+            <span id="indexedCountLabel" class="workspace-count">{{INDEXED_COUNT_LABEL}}</span>
+        </div>
+
+        <div class="workspace-layout">
+            <aside class="card sidebar-card">
+                <h2>Uploaded documents</h2>
+                <ul id="uploadedDocsList" class="doc-list">
+                    {{UPLOADED_DOCS_ITEMS}}
+                </ul>
+            </aside>
+
+            <div class="main-stack">
+                <section class="card">
+                    <h2>Ask a Question</h2>
+                    <form id="queryForm" class="query-form">
+                        <textarea id="userQuery" placeholder="Ask question based on uploaded SOPs..." required></textarea>
+                        <div class="query-actions">
+                            <button type="submit" id="queryBtn" class="btn-primary">Submit Query &#8599;</button>
+                        </div>
+                    </form>
+                    <div id="queryStatus" class="status"></div>
+                </section>
+
+                <section class="card">
+                    <h2>Upload SOP PDF Document</h2>
+                    <form id="uploadForm" class="upload-form">
+                        <label for="pdfFile" id="dropzone" class="dropzone">
+                            <div class="dropzone-icon">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                    <polyline points="17 8 12 3 7 8"></polyline>
+                                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                                </svg>
+                            </div>
+                            <span class="dropzone-title">Choose File</span>
+                            <span id="fileNameLabel" class="dropzone-sub">No file chosen &middot; PDF only</span>
+                        </label>
+                        <input type="file" id="pdfFile" accept=".pdf" required />
+                        <button type="submit" id="uploadBtn" class="btn-primary btn-full">Upload docs</button>
+                    </form>
+                    <div id="uploadStatus" class="status"></div>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const fileInput = document.getElementById('pdfFile');
+        const fileNameLabel = document.getElementById('fileNameLabel');
+        const dropzone = document.getElementById('dropzone');
+        const uploadForm = document.getElementById('uploadForm');
+        const uploadStatus = document.getElementById('uploadStatus');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const uploadedDocsList = document.getElementById('uploadedDocsList');
+        const indexedCountLabel = document.getElementById('indexedCountLabel');
+
+        async function refreshUploadedDocs() {
+            try {
+                const res = await fetch('/documents');
+                const data = await res.json();
+                const docs = data.documents || [];
+                indexedCountLabel.textContent = docs.length === 1 ? '1 PDF indexed' : `${docs.length} PDFs indexed`;
+                uploadedDocsList.innerHTML = '';
+                if (docs.length === 0) {
+                    const emptyLi = document.createElement('li');
+                    emptyLi.className = 'doc-empty';
+                    emptyLi.textContent = 'No documents uploaded yet.';
+                    uploadedDocsList.appendChild(emptyLi);
+                    return;
+                }
+                docs.forEach((doc) => {
+                    const li = document.createElement('li');
+                    li.className = 'doc-item';
+                    li.title = doc.document_id || '';
+
+                    const dot = document.createElement('span');
+                    dot.className = 'doc-dot';
+
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'doc-name';
+                    nameSpan.textContent = doc.source_document || 'unknown';
+
+                    li.appendChild(dot);
+                    li.appendChild(nameSpan);
+                    uploadedDocsList.appendChild(li);
+                });
+            } catch (err) {
+                // Keep existing list if refresh fails
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', refreshUploadedDocs);
+
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length > 0) {
+                fileNameLabel.textContent = fileInput.files[0].name;
+            } else {
+                fileNameLabel.textContent = 'No file chosen · PDF only';
+            }
+        });
+
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('dragover');
+        });
+
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('dragover');
+        });
+
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('dragover');
+            if (e.dataTransfer.files.length > 0) {
+                fileInput.files = e.dataTransfer.files;
+                fileNameLabel.textContent = e.dataTransfer.files[0].name;
+            }
+        });
+
+        uploadForm.onsubmit = async (e) => {
+            e.preventDefault();
+            if (!fileInput.files.length) return;
+
+            const file = fileInput.files[0];
+            const formData = new FormData();
+            formData.append('new_pdf', file);
+
+            uploadBtn.disabled = true;
+            uploadStatus.classList.remove('success');
+            uploadStatus.style.display = 'block';
+            uploadStatus.innerText = 'Processing: Hashing, parsing with Docling, chunking & storing into Qdrant... Please wait.';
+
+            try {
+                const res = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'success') {
+                    const docName = data.filename || file.name;
+                    uploadStatus.classList.add('success');
+                    uploadStatus.innerText = `Document '${docName}' successfully uploaded`;
+                    await refreshUploadedDocs();
+                } else {
+                    uploadStatus.innerText = 'Error: ' + (data.detail || data.message || JSON.stringify(data));
+                }
+            } catch (err) {
+                uploadStatus.innerText = 'Error: ' + err.message;
+            } finally {
+                uploadBtn.disabled = false;
+            }
+        };
+
+        const queryForm = document.getElementById('queryForm');
+        const queryStatus = document.getElementById('queryStatus');
+        const queryBtn = document.getElementById('queryBtn');
+
+        queryForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const query = document.getElementById('userQuery').value;
+            if (!query.trim()) return;
+
+            queryBtn.disabled = true;
+            queryStatus.style.display = 'block';
+            queryStatus.innerText = 'Thinking and querying Qdrant vector database...';
+
+            try {
+                const res = await fetch('/llm_endpoint', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: query })
+                });
+                const data = await res.json();
+                queryStatus.innerText = (data.answer || JSON.stringify(data, null, 2)) +
+                    (data.sources && data.sources.length ? '\n\nSources: ' + data.sources.join(', ') : '') +
+                    (data.retrieval_performed !== undefined ? '\nRetrieval performed: ' + data.retrieval_performed : '');
+            } catch (err) {
+                queryStatus.innerText = 'Error: ' + err.message;
+            } finally {
+                queryBtn.disabled = false;
+            }
+        };
+    </script>
+</body>
+</html>
