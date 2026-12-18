@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delete PDFs &amp; Vector Embeddings - SOP QA RAG</title>
+    <style>
+        :root {
+            --bg-page: #050507;
+            --bg-card: #0b0c10;
+            --bg-row-hover: #101218;
+            --border-subtle: #1c1f26;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --warn-bg: rgba(245, 158, 11, 0.07);
+            --warn-border: rgba(245, 158, 11, 0.3);
+            --warn-text: #fbbf24;
+            --danger-btn-bg: #7f1d1d;
+            --danger-btn-hover: #991b1b;
+            --danger-btn-text: #fecaca;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .navbar {
+            border-bottom: 1px solid var(--border-subtle);
+            padding: 16px 32px;
+        }
+
+        .nav-inner {
+            max-width: 1060px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            letter-spacing: -0.01em;
+        }
+
+        .brand-dot-red {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background-color: #ef4444;
+            display: inline-block;
+        }
+
+        .back-link {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 500;
+            transition: color 0.15s ease;
+        }
+
+        .back-link:hover {
+            color: var(--text-primary);
+        }
+
+        .main-wrapper {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 40px 32px 60px;
+        }
+
+        .badge-warn {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--warn-bg);
+            border: 1px solid var(--warn-border);
+            color: #e2e8f0;
+            padding: 13px 16px;
+            border-radius: 9px;
+            font-size: 13px;
+            margin-bottom: 22px;
+        }
+
+        .badge-warn-label {
+            color: var(--warn-text);
+            font-weight: 600;
+        }
+
+        .actions-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .actions-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .selected-counter {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-left: 8px;
+        }
+
+        .btn {
+            padding: 8px 14px;
+            border-radius: 7px;
+            font-size: 12.5px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+        }
+
+        .btn-secondary {
+            background-color: #13161f;
+            color: var(--text-primary);
+            border: 1px solid var(--border-subtle);
+        }
+
+        .btn-secondary:hover {
+            background-color: #1b1f2b;
+            border-color: #2d3343;
+        }
+
+        .btn-danger {
+            background-color: var(--danger-btn-bg);
+            color: var(--danger-btn-text);
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            font-weight: 600;
+        }
+
+        .btn-danger:hover {
+            background-color: var(--danger-btn-hover);
+        }
+
+        .btn-danger:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .table-container {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 13px;
+        }
+
+        th {
+            padding: 13px 16px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            border-bottom: 1px solid var(--border-subtle);
+            text-transform: uppercase;
+        }
+
+        td {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border-subtle);
+            color: var(--text-primary);
+        }
+
+        tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        tbody tr:hover {
+            background-color: var(--bg-row-hover);
+        }
+
+        .col-check {
+            width: 44px;
+            text-align: center;
+        }
+
+        .col-hash {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .col-chunks {
+            text-align: right;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-primary);
+        }
+
+        .col-date {
+            text-align: right;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        input[type="checkbox"] {
+            width: 15px;
+            height: 15px;
+            accent-color: #ef4444;
+            cursor: pointer;
+        }
+
+        .status-box {
+            margin-top: 20px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            color: #e2e8f0;
+            padding: 16px;
+            border-radius: 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12.5px;
+            white-space: pre-wrap;
+            display: none;
+            max-height: 320px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <header class="navbar">
+        <div class="nav-inner">
+            <div class="brand">
+                <span class="brand-dot-red"></span>
+                <span>Delete PDFs &amp; Vector Embeddings</span>
+            </div>
+            <a href="/" class="back-link">&larr; Back to Q&amp;A Pipeline</a>
+        </div>
+    </header>
+
+    <main class="main-wrapper">
+        <div class="badge-warn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <div>
+                <span class="badge-warn-label">Note:</span> Executing deletion will purge the selected document's
+                <strong>chunks, metadata, and vector embeddings</strong> directly from Qdrant.
+            </div>
+        </div>
+
+        <div class="actions-bar">
+            <div class="actions-left">
+                <button type="button" class="btn btn-secondary" onclick="toggleSelect(true)">Select All</button>
+                <button type="button" class="btn btn-secondary" onclick="toggleSelect(false)">Deselect All</button>
+                <span id="selectedCounter" class="selected-counter">0 of {{TOTAL_DOCS}} selected</span>
+            </div>
+            <button type="button" id="deleteBtn" class="btn btn-danger" onclick="executeDeletion()">Execute Deletion</button>
+        </div>
+
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th class="col-check"><input type="checkbox" id="selectAllHeader" onclick="toggleSelect(this.checked)"></th>
+                        <th>Filename</th>
+                        <th>Document ID (SHA-256)</th>
+                        <th style="text-align: right;">Chunks</th>
+                        <th style="text-align: right;">Uploaded At</th>
+                    </tr>
+                </thead>
+                <tbody id="fileTableBody">
+                    {{FILE_ROWS}}
+                </tbody>
+            </table>
+        </div>
+
+        <div id="outputConsole" class="status-box"></div>
+    </main>
+
+    <script>
+        const totalDocs = {{TOTAL_DOCS}};
+
+        function updateSelectedCounter() {
+            const checkedCount = document.querySelectorAll('.file-chk:checked').length;
+            const counter = document.getElementById('selectedCounter');
+            if (counter) {
+                counter.textContent = `${checkedCount} of ${totalDocs} selected`;
+            }
+            const headerChk = document.getElementById('selectAllHeader');
+            if (headerChk) {
+                headerChk.checked = totalDocs > 0 && checkedCount === totalDocs;
+            }
+        }
+
+        function toggleSelect(state) {
+            document.querySelectorAll('.file-chk').forEach(chk => chk.checked = state);
+            updateSelectedCounter();
+        }
+
+        document.addEventListener('change', (e) => {
+            if (e.target && e.target.classList.contains('file-chk')) {
+                updateSelectedCounter();
+            }
+        });
+
+        async function executeDeletion() {
+            const checked = Array.from(document.querySelectorAll('.file-chk:checked'));
+            const selectedIds = checked.map(c => c.value);
+            const selectedLabels = checked.map(c => `${c.dataset.name} (${c.value.slice(0, 12)}...)`);
+            if (selectedIds.length === 0) {
+                alert("Please select at least one document to delete.");
+                return;
+            }
+
+            const confirmMsg = `Are you sure you want to permanently delete ${selectedIds.length} document(s) and all their chunks, metadata, and embeddings from Qdrant?\n\n` + selectedLabels.join('\n');
+            if (!confirm(confirmMsg)) return;
+
+            const btn = document.getElementById('deleteBtn');
+            const consoleBox = document.getElementById('outputConsole');
+            btn.disabled = true;
+            btn.innerText = 'Deleting...';
+            consoleBox.style.display = 'block';
+            consoleBox.innerText = 'Deleting selected document chunks, metadata, and embeddings from Qdrant...\n';
+
+            try {
+                const response = await fetch('/delete_pdf_vec', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ document_ids: selectedIds })
+                });
+                const data = await response.json();
+
+                if (data.status === 'success') {
+                    consoleBox.innerText += '\n' + data.output;
+                    consoleBox.innerText += '\n--- Deletion finished successfully. Refreshing page in 3 seconds... ---';
+                    setTimeout(() => { window.location.reload(); }, 3000);
+                } else {
+                    consoleBox.innerText += '\nError: ' + (data.error || data.output || data.detail || 'Unknown error');
+                }
+            } catch (err) {
+                consoleBox.innerText += '\nRequest failed: ' + err.message;
+            } finally {
+                btn.disabled = false;
+                btn.innerText = 'Execute Deletion';
+            }
+        }
+    </script>
+</body>
+</html>

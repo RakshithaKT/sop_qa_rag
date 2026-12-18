@@ -252,7 +252,7 @@ def list_indexed_documents() -> list[dict]:
             )
             for point in points:
                 payload = point.payload or {}
-                doc_id = payload.get("document_id")
+                doc_id = payload.get("document_id") or payload.get("source_document")
                 if not doc_id:
                     continue
                 if doc_id not in docs:
