@@ -26,6 +26,7 @@ evaluation/*.csv
 evaluation/*.json
 tests/
 README.md
+docs/
 *.log
 
 # Docker build files

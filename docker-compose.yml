@@ -3,10 +3,17 @@ services:
     image: qdrant/qdrant:latest
     container_name: sop_qdrant
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      # Bound to localhost only; the app reaches Qdrant over the internal network.
+      - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_storage:/qdrant/storage
+    healthcheck:
+      # The Qdrant image has no curl/wget, so probe the port with bash.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     restart: unless-stopped
 
   app:
@@ -17,16 +24,21 @@ services:
     env_file:
       - .env
     environment:
-      - QDRANT_URL=http://qdrant:6333
+      # Overrides any localhost value in .env: inside Compose, Qdrant is reached by service name.
+      QDRANT_URL: http://qdrant:6333
+      PORT: "8000"
     volumes:
+      # Persists HuggingFace and Docling model weights across restarts and rebuilds.
       - model_cache:/app/cache
     depends_on:
-      - qdrant
+      qdrant:
+        condition: service_healthy
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 40s
     restart: unless-stopped
 
 volumes:

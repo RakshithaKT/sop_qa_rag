@@ -1,10 +1,8 @@
 import hashlib
 import html
-import json
 import logging
-from datetime import datetime
 from pathlib import Path
-from typing import Any, List
+from typing import Any
 
 from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
@@ -80,7 +78,6 @@ def index():
 
 
 @app.post("/upload")
-@app.post("/")
 async def upload_doc(new_pdf: UploadFile = File(...)):
     """
     1. Read uploaded PDF bytes and compute SHA-256 hash (document_id).
@@ -135,10 +132,6 @@ async def upload_doc(new_pdf: UploadFile = File(...)):
         "total_chunks": len(chunk_records),
         "new_embeddings_stored": new_points_added,
     }
-
-
-from typing import Any
-from fastapi import Body
 
 
 @app.post("/llm_endpoint")
