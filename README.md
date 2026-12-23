@@ -450,9 +450,3 @@ A license has not been added to this repository yet.
 - [RAGAS](https://github.com/explodinggradients/ragas) for evaluation
 - [FastAPI](https://fastapi.tiangolo.com/) and [uv](https://docs.astral.sh/uv/)
 
-**Papers**
-
-- Auer et al., *Docling Technical Report*, 2024 (arXiv:2408.09869)
-- Xiao et al., *C-Pack: Packaged Resources To Advance General Chinese Embedding* (BGE), 2023 (arXiv:2309.07597)
-- Cormack, Clarke and Buettcher, *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods*, SIGIR 2009
-- Es et al., *RAGAs: Automated Evaluation of Retrieval Augmented Generation*, 2023 (arXiv:2309.15217)
