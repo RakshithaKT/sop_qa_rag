@@ -62,16 +62,18 @@ load_env()
 
 DEFAULT_DATASET = Path(__file__).parent / "ragas_evaluation_dataset.json"
 DEFAULT_JUDGE_MODEL = "openai/gpt-oss-120b"
-DEFAULT_QWEN_MODEL = "qwen/qwen3.8-27b" # Updated to a valid Groq Qwen model id if necessary
+DEFAULT_QWEN_MODEL = os.environ.get("GEMINI_MODEL", "gemini-helium")
 
 
 def generate_qwen_response(
-    groq_client: Any,
+    gemini_client: Any,
     query: str,
     retrieved_context: str,
     model: str = DEFAULT_QWEN_MODEL,
 ) -> str:
-    """Generate an answer from Qwen via Groq using retrieved context."""
+    """Generate an answer from Gemini (main LLM) using retrieved context."""
+    from google.genai import types
+
     prompt = f"""You are a Research assistant for answering questions related to application of AI in electronics and related topics.
 Use ONLY the following context to answer the question. If the answer cannot be found in the context, say "I don't know based on the provided documents." Do not invent information.
 
@@ -81,20 +83,14 @@ Context:
 Question: {query}
 Answer:"""
 
-    from rate_limiter import call_with_rate_limit, estimate_tokens
-
-    response = call_with_rate_limit(
+    response = gemini_client.models.generate_content(
         model=model,
-        estimated_tokens=estimate_tokens(prompt, max_completion_tokens=900),
-        fn=lambda: groq_client.chat.completions.create(
-            messages=[
-                {"role": "user", "content": prompt},
-            ],
-            model=model,
-            max_tokens=900,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            max_output_tokens=900,
         ),
     )
-    return response.choices[0].message.content.strip()
+    return (response.text or "").strip()
 
 
 def run_evaluation(
@@ -112,7 +108,7 @@ def run_evaluation(
         )
 
     # Imports scoped here so the script fails gracefully if they aren't installed yet
-    from groq import Groq
+    from google import genai
     from datasets import Dataset
     from ragas import evaluate, RunConfig
     from ragas.metrics import (
@@ -125,7 +121,12 @@ def run_evaluation(
     from langchain_huggingface import HuggingFaceEmbeddings
     from retrieval.retriever import context_retriever
 
-    groq_client = Groq(api_key=groq_api_key)
+    gemini_api_key = os.environ.get("GEMINI_API_KEY")
+    if not gemini_api_key:
+        raise ValueError(
+            "GEMINI_API_KEY is not set. Please set GEMINI_API_KEY in your environment or sop_qa_rag/.env file."
+        )
+    gemini_client = genai.Client(api_key=gemini_api_key)
 
     # Configure Judge LLM and Embeddings for Ragas
     print(f"Initializing Ragas Judge LLM ({judge_model}) and Embeddings...")
@@ -171,9 +172,9 @@ def run_evaluation(
         context_list = [c["text"] for c in retrieved_chunks]
         retrieved_context_text = "\n\n---\n\n".join(context_list)
 
-        print(f"  -> Generating response with Qwen ({qwen_model})...")
+        print(f"  -> Generating response with Gemini ({qwen_model})...")
         generated_answer = generate_qwen_response(
-            groq_client=groq_client,
+            gemini_client=gemini_client,
             query=query,
             retrieved_context=retrieved_context_text,
             model=qwen_model,

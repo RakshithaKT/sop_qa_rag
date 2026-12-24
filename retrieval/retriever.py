@@ -107,18 +107,86 @@ def rerank_chunks(query: str, chunks: list[dict], top_k: int = 6) -> list[dict]:
         return chunks[:top_k]
 
 
+def filter_context_chunks(
+    chunks: list[dict],
+    max_context_tokens: int = 1100,
+    min_rerank_score: float | None = None,
+    dedup_threshold: float = 85.0,
+) -> list[dict]:
+    """
+    Reduce context tokens before sending chunks to the LLM by applying:
+    1. Optional reranker score thresholding (when 'rerank_score' is present).
+    2. Near-duplicate removal using rapidfuzz text similarity.
+    3. Hard context token budget (always keeps at least the top-1 chunk).
+    """
+    if not chunks:
+        return []
+
+    try:
+        from rapidfuzz import fuzz
+    except ImportError:
+        fuzz = None
+
+    try:
+        from rate_limiter import estimate_tokens
+    except ImportError:
+        def estimate_tokens(text: str, max_completion_tokens: int = 0) -> int:
+            return (max(1, len(text) // 4) if text else 0) + max(0, max_completion_tokens)
+
+    selected: list[dict] = []
+    used_tokens = 0
+
+    for chunk in chunks:
+        text = chunk.get("text", "").strip()
+        if not text:
+            continue
+
+        # 1. Reranker score threshold (never drop the top-1 chunk)
+        if (
+            selected
+            and min_rerank_score is not None
+            and "rerank_score" in chunk
+            and chunk["rerank_score"] < min_rerank_score
+        ):
+            continue
+
+        # 2. Near-duplicate removal
+        if fuzz is not None and selected:
+            is_duplicate = any(
+                fuzz.ratio(text, prev.get("text", "")) >= dedup_threshold
+                for prev in selected
+            )
+            if is_duplicate:
+                continue
+
+        # 3. Hard context token budget (always keep at least the top-1 chunk)
+        chunk_tokens = estimate_tokens(text)
+        if selected and max_context_tokens > 0 and (used_tokens + chunk_tokens) > max_context_tokens:
+            break
+
+        selected.append(chunk)
+        used_tokens += chunk_tokens
+
+    return selected
+
+
 def context_retriever(
     query: str,
     top_k: int = 5,
     rerank: bool = True,
     candidate_k: int = 20,
+    max_context_tokens: int = 1100,
+    min_rerank_score: float | None = None,
+    dedup_threshold: float = 85.0,
 ) -> list[dict]:
     """
-    Hybrid retrieval (Dense semantic + BM25 full-text with RRF) followed by Cross-Encoder reranking.
+    Hybrid retrieval (Dense semantic + BM25 full-text with RRF) followed by Cross-Encoder reranking
+    and token-budget filtering (score threshold, deduplication, max token cap).
 
     1. Fetches candidate_k candidate chunks from Qdrant using Reciprocal Rank Fusion.
     2. If rerank=True, reranks all candidates using CrossEncoder against the user query.
-    3. Returns top_k highest scoring chunks.
+    3. Filters chunks by optional rerank score threshold, near-duplicate overlap, and token budget.
+    4. Returns up to top_k highest scoring chunks within the budget.
     """
     dense_vector = query_embedding(query)
 
@@ -179,5 +247,15 @@ def context_retriever(
             print(f"  [{i}] Rerank Score: {c['score']:.4f}{initial_info} | Source: {c.get('source')}")
     else:
         chunks = chunks[:top_k]
+
+    before_count = len(chunks)
+    chunks = filter_context_chunks(
+        chunks,
+        max_context_tokens=max_context_tokens,
+        min_rerank_score=min_rerank_score,
+        dedup_threshold=dedup_threshold,
+    )
+    if len(chunks) < before_count:
+        print(f"Context filter trimmed chunks from {before_count} to {len(chunks)} (max_context_tokens={max_context_tokens}).")
 
     return chunks

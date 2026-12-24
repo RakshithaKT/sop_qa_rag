@@ -14,6 +14,7 @@ from ingestion.embedding import document_exists_in_qdrant, embed_and_store_chunk
 from ingestion.parser import parse_pdf_bytes
 from rate_limiter import RateLimitExceeded
 from retrieval.llm import answer_query
+from retrieval.memory import session_memory
 
 logging.basicConfig(
     level=logging.INFO,
@@ -137,11 +138,15 @@ async def upload_doc(new_pdf: UploadFile = File(...)):
 @app.post("/llm_endpoint")
 def user_query(query_data: Any = Body(...)):
     """
-    Accept user query without strict schema validation (to be enhanced with Pydantic later).
-    Supports either {"query": "..."} or raw string query.
+    Accept user query with optional session_id for conversational memory.
+    Supports either {"query": "...", "session_id": "..."} or raw string query.
     """
+    session_id = None
     if isinstance(query_data, dict):
         query_text = query_data.get("query", "")
+        raw_sid = query_data.get("session_id")
+        if isinstance(raw_sid, str) and raw_sid.strip():
+            session_id = raw_sid.strip()
     elif isinstance(query_data, str):
         query_text = query_data
     else:
@@ -151,7 +156,7 @@ def user_query(query_data: Any = Body(...)):
         return {"error": "Query cannot be empty"}
 
     try:
-        result = answer_query(query_text)
+        result = answer_query(query_text, session_id=session_id)
         return result
     except RateLimitExceeded as exc:
         raise HTTPException(
@@ -159,6 +164,13 @@ def user_query(query_data: Any = Body(...)):
             detail=str(exc),
             headers={"Retry-After": str(int(exc.retry_after) + 1)},
         )
+
+
+@app.delete("/session/{session_id}")
+def clear_session(session_id: str):
+    """Clear conversation memory for the given session_id."""
+    cleared = session_memory.clear(session_id)
+    return {"status": "success", "session_id": session_id, "cleared": cleared}
 
 
 @app.get("/delete_pdf_vec", response_class=HTMLResponse)
